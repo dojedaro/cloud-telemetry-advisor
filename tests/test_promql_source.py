@@ -88,9 +88,10 @@ def test_off_grid_duplicate_free_samples_with_a_gap_match_the_csv_path(tmp_path)
     sid = "ec2_cpu_utilization_aaaaaa"
     pd.DataFrame({"timestamp": idx.strftime("%Y-%m-%d %H:%M:%S"), "value": values}).to_csv(tmp_path / f"{sid}.csv", index=False)
     want = CsvSource(tmp_path).load_series(sid)
-    samples = pd.Series(values, index=idx)
+    samples = pd.Series(pd.read_csv(tmp_path / f"{sid}.csv")["value"].to_numpy(), index=idx)  # what the csv path parses
     got = PromQLSource("http://x", fetch=fake_prometheus(samples)).load_series(sid)
-    assert got.equals(want)
+    assert got.index.astype("datetime64[ns]").equals(want.index.astype("datetime64[ns]"))
+    np.testing.assert_array_equal(got.to_numpy(), want.to_numpy())
     assert len(want) < len(pd.date_range(want.index[0], want.index[-1], freq="5min"))  # the long gap was dropped, not filled
 
 
