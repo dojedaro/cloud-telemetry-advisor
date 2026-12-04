@@ -51,3 +51,12 @@ def test_postgres_without_driver_gives_a_clear_error(monkeypatch):
     monkeypatch.setattr(builtins, "__import__", fake)
     with pytest.raises(RuntimeError, match="postgres"):
         db.connect("postgresql://u@h/d")
+
+
+def test_postgres_rewrite_rejects_percent_in_sql():
+    pg = db.Database(None, "postgresql")
+    assert pg._sql("SELECT ? , ?") == "SELECT %s , %s"
+    import pytest
+
+    with pytest.raises(ValueError):
+        pg._sql("SELECT 1 WHERE x LIKE 'cpu%'")

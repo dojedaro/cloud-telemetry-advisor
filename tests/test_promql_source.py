@@ -98,7 +98,8 @@ def test_off_grid_duplicate_free_samples_with_a_gap_match_the_csv_path(tmp_path)
 def test_openmetrics_export_groups_families_and_ends_with_eof(tmp_path):
     sid = "ec2_cpu_utilization_aaaaaa"
     pd.DataFrame({"timestamp": ["2014-03-01 00:00:07", "2014-03-01 00:00:07", "2014-03-01 00:05:07"], "value": [1.0, 3.0, 0.1]}).to_csv(
-        tmp_path / f"{sid}.csv", index=False)
+        tmp_path / f"{sid}.csv", index=False
+    )
     text = to_openmetrics(tmp_path, [sid])
     lines = text.splitlines()
     assert lines[0] == "# TYPE cta_cpu_utilization gauge" and lines[-1] == "# EOF"

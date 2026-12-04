@@ -60,6 +60,7 @@ services:
 
   api:
     build: .
+    restart: unless-stopped
     environment:
       CTA_DB_URL: *db_url
     ports: ["127.0.0.1:${CTA_API_PORT:-8000}:8000"]

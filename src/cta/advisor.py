@@ -31,12 +31,23 @@ SERIES_WORDS = {
     "asg": ("service", "ASG"),
 }
 INTENTS = {
-    "capacity": ("capacity", "threshold", "run out", "grow", "growth", "size", "sizing", "scale",
-                 "headroom", "when will", "how long", "days", "limit"),
-    "anomaly": ("anomal", "spike", "alert", "incident", "detect", "precision", "recall", "f1",
-                "false positive", "outlier", "delay"),
-    "forecast": ("forecast", "predict", "accuracy", "mase", "mae", "best model", "best method",
-                 "ets", "holt", "seasonal", "gbm", "naive"),
+    "capacity": (
+        "capacity",
+        "threshold",
+        "run out",
+        "grow",
+        "growth",
+        "size",
+        "sizing",
+        "scale",
+        "headroom",
+        "when will",
+        "how long",
+        "days",
+        "limit",
+    ),
+    "anomaly": ("anomal", "spike", "alert", "incident", "detect", "precision", "recall", "f1", "false positive", "outlier", "delay"),
+    "forecast": ("forecast", "predict", "accuracy", "mase", "mae", "best model", "best method", "ets", "holt", "seasonal", "gbm", "naive"),
 }
 
 SYSTEM_PROMPT = (
@@ -88,8 +99,7 @@ def match_series(db: Database, question: str) -> list[str]:
     """Series ids mentioned by id/host, else by service/metric words."""
     q = question.lower()
     rows = db.query("SELECT series_id, service, metric, host FROM series ORDER BY series_id")
-    exact = [r["series_id"] for r in rows if r["series_id"].lower() in q or
-             re.search(rf"\b{re.escape(r['host'].lower())}\b", q)]
+    exact = [r["series_id"] for r in rows if r["series_id"].lower() in q or re.search(rf"\b{re.escape(r['host'].lower())}\b", q)]
     if exact:
         return exact
     filters: dict[str, set[str]] = {}
@@ -127,15 +137,13 @@ def retrieve(db: Database, question: str, max_rows: int = 24) -> list[Row]:
             else:
                 for r in db.query(
                     "SELECT * FROM capacity_estimates WHERE status IN ('ok','already_exceeded') "
-                    "ORDER BY COALESCE(days_to_threshold, 0)"
+                    "ORDER BY COALESCE(days_to_threshold, 0), series_id"
                 ):
                     add("capacity_estimates", f"series_id={r['series_id']}", r)
         elif intent == "anomaly":
             if scope:
                 for sid in scope:
-                    for r in db.query(
-                        "SELECT * FROM anomaly_metrics WHERE series_id=? ORDER BY f1 DESC NULLS LAST, method", sid
-                    ):
+                    for r in db.query("SELECT * FROM anomaly_metrics WHERE series_id=? ORDER BY f1 DESC NULLS LAST, method", sid):
                         add("anomaly_metrics", f"series_id={sid},method={r['method']}", r)
             else:
                 for r in db.query("SELECT * FROM anomaly_metrics WHERE series_id='ALL' ORDER BY f1 DESC NULLS LAST, method"):
@@ -143,9 +151,7 @@ def retrieve(db: Database, question: str, max_rows: int = 24) -> list[Row]:
         elif intent == "forecast":
             if scope:
                 for sid in scope:
-                    for r in db.query(
-                        "SELECT * FROM forecast_metrics WHERE series_id=? ORDER BY rank_in_series, method", sid
-                    ):
+                    for r in db.query("SELECT * FROM forecast_metrics WHERE series_id=? ORDER BY rank_in_series, method", sid):
                         add("forecast_metrics", f"series_id={sid},method={r['method']}", r)
             else:
                 for r in db.query(
@@ -173,19 +179,25 @@ def template_answer(question: str, rows: list[Row]) -> tuple[str, list[str]]:
             sid = d["series_id"]
             st = d["status"]
             if st == "ok":
-                s = (f"{sid}: trend of daily p95 reaches the threshold ({_fmt(d['threshold'], 2)}) in about "
-                     f"{_fmt(d['days_to_threshold'], 0)} days (80% band {_fmt(d['days_pessimistic'], 0)} to "
-                     f"{_fmt(d['days_optimistic'], 0)} days); 30-day sizing factor {_fmt(d['sizing_factor_30d'], 2)}")
+                s = (
+                    f"{sid}: trend of daily p95 reaches the threshold ({_fmt(d['threshold'], 2)}) in about "
+                    f"{_fmt(d['days_to_threshold'], 0)} days (80% band {_fmt(d['days_pessimistic'], 0)} to "
+                    f"{_fmt(d['days_optimistic'], 0)} days); 30-day sizing factor {_fmt(d['sizing_factor_30d'], 2)}"
+                )
             elif st == "already_exceeded":
                 s = f"{sid}: the fitted daily p95 is already at or above the threshold ({_fmt(d['threshold'], 2)})"
             elif st == "no_significant_growth":
-                s = (f"{sid}: no statistically significant trend (slope p={_fmt_p(d['slope_p_value'])}), "
-                     f"so no time-to-threshold is reported; sizing factor {_fmt(d['sizing_factor_30d'], 2)} "
-                     f"is based on the highest observed daily p95")
+                s = (
+                    f"{sid}: no statistically significant trend (slope p={_fmt_p(d['slope_p_value'])}), "
+                    f"so no time-to-threshold is reported; sizing factor {_fmt(d['sizing_factor_30d'], 2)} "
+                    f"is based on the highest observed daily p95"
+                )
             elif st == "declining":
-                s = (f"{sid}: the daily p95 is significantly declining (slope p={_fmt_p(d['slope_p_value'])}), "
-                     f"so no growth or time-to-threshold applies; sizing factor "
-                     f"{_fmt(d['sizing_factor_30d'], 2)} is based on the highest observed daily p95")
+                s = (
+                    f"{sid}: the daily p95 is significantly declining (slope p={_fmt_p(d['slope_p_value'])}), "
+                    f"so no growth or time-to-threshold applies; sizing factor "
+                    f"{_fmt(d['sizing_factor_30d'], 2)} is based on the highest observed daily p95"
+                )
             elif st == "beyond_horizon":
                 s = f"{sid}: growth is significant but the threshold is not reached within 365 days"
             else:
@@ -197,16 +209,17 @@ def template_answer(question: str, rows: list[Row]) -> tuple[str, list[str]]:
             parts.append(
                 f"{d['method']} on {who}: precision {_fmt(d['precision'], 2)}, recall {_fmt(d['recall'], 2)}, "
                 f"F1 {_fmt(d['f1'], 2)}, {_fmt(d['n_events'], 0)} events, mean delay "
-                f"{_fmt(d['mean_delay_min'], 0)} min [{r.ref}].")
+                f"{_fmt(d['mean_delay_min'], 0)} min [{r.ref}]."
+            )
             cited.append(r.ref)
         elif r.table == "forecast_metrics":
             if "mean_mase" in d:
-                parts.append(f"{d['method']}: mean MASE {_fmt(d['mean_mase'], 2)} over {d['n_series']} series, "
-                             f"best on {int(d['n_best'])} [{r.ref}].")
+                parts.append(
+                    f"{d['method']}: mean MASE {_fmt(d['mean_mase'], 2)} over {d['n_series']} series, best on {int(d['n_best'])} [{r.ref}]."
+                )
             else:
                 best = " (best)" if d["is_best"] else ""
-                parts.append(f"{d['series_id']} {d['method']}: MASE {_fmt(d['mase'], 2)}, "
-                             f"MAE {_fmt(d['mae'], 3)}{best} [{r.ref}].")
+                parts.append(f"{d['series_id']} {d['method']}: MASE {_fmt(d['mase'], 2)}, MAE {_fmt(d['mae'], 3)}{best} [{r.ref}].")
             cited.append(r.ref)
     return " ".join(parts), cited
 

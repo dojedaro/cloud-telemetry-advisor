@@ -10,19 +10,28 @@ from cta.db import connect_ro, split_statements
 
 def test_pipeline_populates_all_tables(results_db):
     c = sqlite3.connect(results_db)
-    for table in ("series", "label_windows", "hourly", "anomaly_events", "anomaly_metrics",
-                  "anomaly_sweep", "forecast_metrics", "forecast_points", "capacity_estimates"):
+    for table in (
+        "series",
+        "label_windows",
+        "hourly",
+        "anomaly_events",
+        "anomaly_metrics",
+        "anomaly_sweep",
+        "forecast_metrics",
+        "forecast_points",
+        "capacity_estimates",
+    ):
         assert c.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] > 0, table
     assert c.execute("SELECT COUNT(*) FROM series").fetchone()[0] == 2
 
 
 def test_pipeline_detects_the_planted_spike(results_db):
     c = sqlite3.connect(results_db)
-    row = c.execute("SELECT recall FROM anomaly_metrics WHERE series_id='ec2_cpu_utilization_aaaaaa' "
-                    "AND method='iforest'").fetchone()
+    row = c.execute("SELECT recall FROM anomaly_metrics WHERE series_id='ec2_cpu_utilization_aaaaaa' AND method='iforest'").fetchone()
     assert row[0] == 1.0
-    fp = c.execute("SELECT COUNT(*) FROM anomaly_events WHERE series_id='ec2_network_in_bbbbbb' "
-                   "AND matched_window_id IS NOT NULL").fetchone()[0]
+    fp = c.execute(
+        "SELECT COUNT(*) FROM anomaly_events WHERE series_id='ec2_network_in_bbbbbb' AND matched_window_id IS NOT NULL"
+    ).fetchone()[0]
     assert fp == 0  # series without windows can only produce false positives
 
 

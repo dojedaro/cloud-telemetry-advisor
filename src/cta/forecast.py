@@ -36,9 +36,7 @@ def holt_winters(train: np.ndarray, h: int, m: int = SEASON) -> np.ndarray:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
-            fit = ExponentialSmoothing(
-                train, trend="add", damped_trend=True, seasonal="add", seasonal_periods=m
-            ).fit(optimized=True)
+            fit = ExponentialSmoothing(train, trend="add", damped_trend=True, seasonal="add", seasonal_periods=m).fit(optimized=True)
             out = np.asarray(fit.forecast(h), dtype=float)
             if np.all(np.isfinite(out)):
                 return out
@@ -127,12 +125,10 @@ def compare_forecasters(hourly: pd.Series, holdout: int = HOLDOUT) -> tuple[list
         yhat = run_forecaster(name, train, holdout, start_hour=start_hour)
         if nonneg:
             yhat = np.maximum(yhat, 0.0)
-        results.append(
-            ForecastResult(name, mae(test.to_numpy(), yhat), mase(test.to_numpy(), yhat, train), yhat)
-        )
+        results.append(ForecastResult(name, mae(test.to_numpy(), yhat), mase(test.to_numpy(), yhat, train), yhat))
     return results, test
 
 
 def best_method(results: list[ForecastResult]) -> ForecastResult:
     scored = [r for r in results if r.mase is not None] or results
-    return min(scored, key=lambda r: (r.mase if r.mase is not None else r.mae))
+    return min(scored, key=lambda r: r.mase if r.mase is not None else r.mae)

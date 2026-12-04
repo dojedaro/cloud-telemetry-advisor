@@ -35,8 +35,10 @@ def main() -> None:
     out = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "promql" / f"{SERIES}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     expected = {"n": len(want), "first": str(want.index[0]), "last": str(want.index[-1]), "sum": repr(float(want.sum()))}
-    out.write_text(json.dumps({"series": SERIES, "base_url": args.prom_url.rstrip("/"), "expected": expected, "calls": calls},
-                              separators=(",", ":")), encoding="utf-8")
+    out.write_text(
+        json.dumps({"series": SERIES, "base_url": args.prom_url.rstrip("/"), "expected": expected, "calls": calls}, separators=(",", ":")),
+        encoding="utf-8",
+    )
     print(f"recorded {len(calls)} requests, {out.stat().st_size} bytes -> {out}")
 
 

@@ -189,7 +189,7 @@ Real run (postgres:16.16 in Docker, full pipeline from the NAB files, same Windo
 | forecast_metrics / forecast_points | 85 / 2,040 | identical |
 | capacity_estimates | 17 | identical |
 
-The RDF graph (`graph.ttl`) is byte-identical, and the seven queries of `sql/examples.sql` return the same rows on both engines ([`evidence/examples_postgres.txt`](evidence/examples_postgres.txt) = [`evidence/examples_sqlite.txt`](evidence/examples_sqlite.txt)). The only value that differs between engines is the dashboard's `AVG(mase)` aggregate, by one unit in the last place (1.1e-16, different summation order).
+The RDF graph (`graph.ttl`) is byte-identical, and the seven queries of `sql/examples.sql` return the same rows on both engines ([`evidence/examples_postgres.txt`](evidence/examples_postgres.txt) = [`evidence/examples_sqlite.txt`](evidence/examples_sqlite.txt)). The dashboard's `AVG(mase)` aggregate can differ in the last place between engines (different summation order; seen once, 1.1e-16, not on a later re-run).
 
 What had to change to make one SQL work on both: `REAL` became `DOUBLE PRECISION` (PostgreSQL's `REAL` is 4 bytes), `ROUND` takes `CAST(x AS NUMERIC)`, a boolean expression became `CASE WHEN`, `ORDER BY x DESC` got `NULLS LAST` (PostgreSQL sorts NULLs first), and every ordering got a tie-breaker, because PostgreSQL returns rows in heap order where SQLite returns them in index order (this had silently reordered the dashboard's per-series tables until it was caught by the comparison).
 
@@ -211,7 +211,7 @@ python -I -m cta.cli run --source promql --prom-url http://localhost:9090 --db d
 
 (The retention flag matters: the data is from 2013/2014 and the default 15 days would delete it.) `PromQLSource` finds where a series has data with one coarse `count_over_time(m[1d])` query, then reads it with `avg_over_time(m[5m])` at a 300 s step, evaluated 1 ms before the end of each 5-minute bin, which makes the window exactly the `[bin start, bin start + 5 min)` bin that pandas uses on the CSV path (tested on Prometheus 3.5; the 1 ms offset is chosen so that it should also hold on Prometheus 2, whose range window includes its left edge, but I did not run that). Labeled windows still come from the NAB label file.
 
-**Equivalence** ([`scripts/promql_check.py`](scripts/promql_check.py), full output in [`evidence/promql_check_output.txt`](evidence/promql_check_output.txt)): for all 17 series the 5-minute series from `query_range` has the same index and a maximum absolute difference of 0 against the CSV (including the 11 NAB rows with duplicate timestamps, the off-grid timestamps and the short gaps). Run end to end from PromQL, the whole pipeline stores the same 10 tables as from CSV: same row counts and same SHA-256 for every table (for example `anomaly_events` 2,419 rows, `forecast_metrics` 85, `capacity_estimates` 17). So detectors, forecasts and capacity estimates from the PromQL source equal the CSV ones exactly, not just approximately. This holds because the data was backfilled from the same samples at the same timestamps; a Prometheus that scraped the series itself would have its own sample times, and the bin-mean alignment would then matter.
+**Equivalence** ([`scripts/promql_check.py`](scripts/promql_check.py), full output in [`evidence/promql_check_output.txt`](evidence/promql_check_output.txt)): for all 17 series the 5-minute series from `query_range` has the same index and a maximum absolute difference of 0 against the CSV (including the 24 NAB rows sharing 2 timestamps (12 each, in `ec2_disk_write_bytes_1ef3de` and `ec2_network_in_5abac7`), the off-grid timestamps and the short gaps). Run end to end from PromQL, the whole pipeline stores the same 10 tables as from CSV: same row counts and same SHA-256 for every table (for example `anomaly_events` 2,419 rows, `forecast_metrics` 85, `capacity_estimates` 17). So detectors, forecasts and capacity estimates from the PromQL source equal the CSV ones exactly, not just approximately. This holds because the data was backfilled from the same samples at the same timestamps; a Prometheus that scraped the series itself would have its own sample times, and the bin-mean alignment would then matter.
 
 Useful PromQL on the backfilled data (evaluated at the last sample of `rds_cpu_utilization_e47b3b`, because the data is from 2014):
 
@@ -229,7 +229,7 @@ The client is unit-tested without network ([`tests/test_promql_source.py`](tests
 ## Docker and compose
 
 ```bash
-docker compose up -d --build     # postgres + loader (download, OpenMetrics, pipeline) + promtool backfill + prometheus + api; about 3 min
+docker compose up -d --build     # postgres + loader (download, OpenMetrics, pipeline) + promtool backfill + prometheus + api; about 3-6 min including the image build
 curl http://localhost:8000/health
 docker compose down -v
 ```

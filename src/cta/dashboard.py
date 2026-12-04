@@ -17,7 +17,8 @@ def export(db: Database, out_path: Path) -> dict:
         "anomaly_sweep": rows("SELECT * FROM anomaly_sweep ORDER BY method, rule, param"),
         "forecast_summary": rows(
             "SELECT method, COUNT(*) AS n_series, AVG(mase) AS mean_mase, SUM(is_best) AS n_best "
-            "FROM forecast_metrics GROUP BY method ORDER BY mean_mase"),
+            "FROM forecast_metrics GROUP BY method ORDER BY mean_mase"
+        ),
         "series": [],
     }
     for s in rows("SELECT * FROM series ORDER BY series_id"):
@@ -27,13 +28,16 @@ def export(db: Database, out_path: Path) -> dict:
         s["v"] = [round(h["value"], 4) for h in hourly]
         s["windows"] = rows("SELECT start_ts, end_ts FROM label_windows WHERE series_id=? ORDER BY window_id", sid)
         s["events"] = {
-            m: rows("SELECT start_ts, end_ts, CASE WHEN matched_window_id IS NOT NULL THEN 1 ELSE 0 END AS tp FROM anomaly_events "
-                    "WHERE series_id=? AND method=? ORDER BY start_ts, event_id", sid, m)
+            m: rows(
+                "SELECT start_ts, end_ts, CASE WHEN matched_window_id IS NOT NULL THEN 1 ELSE 0 END AS tp FROM anomaly_events "
+                "WHERE series_id=? AND method=? ORDER BY start_ts, event_id",
+                sid,
+                m,
+            )
             for m in ("mad", "stl", "iforest", "stl_q995")
         }
         s["anomaly_metrics"] = rows("SELECT * FROM anomaly_metrics WHERE series_id=? ORDER BY method", sid)
-        s["forecast_metrics"] = rows(
-            "SELECT * FROM forecast_metrics WHERE series_id=? ORDER BY rank_in_series", sid)
+        s["forecast_metrics"] = rows("SELECT * FROM forecast_metrics WHERE series_id=? ORDER BY rank_in_series", sid)
         pts: dict[str, dict] = {}
         for p in rows("SELECT * FROM forecast_points WHERE series_id=? ORDER BY ts, method", sid):
             d = pts.setdefault(p["method"], {"t": [], "actual": [], "yhat": []})
@@ -46,6 +50,5 @@ def export(db: Database, out_path: Path) -> dict:
         data["series"].append(s)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text("window.CTA_DATA = " + json.dumps(data, separators=(",", ":")) + ";\n",
-                        encoding="utf-8")
+    out_path.write_text("window.CTA_DATA = " + json.dumps(data, separators=(",", ":")) + ";\n", encoding="utf-8")
     return data

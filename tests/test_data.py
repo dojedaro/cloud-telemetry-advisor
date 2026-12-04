@@ -25,8 +25,7 @@ def test_all_listed_series_are_described():
 
 def test_load_series_regularises_and_interpolates(tmp_path):
     p = tmp_path / "x.csv"
-    p.write_text("timestamp,value\n2014-01-01 00:00:00,1\n2014-01-01 00:05:00,2\n"
-                 "2014-01-01 00:15:00,4\n2014-01-01 00:15:00,6\n")
+    p.write_text("timestamp,value\n2014-01-01 00:00:00,1\n2014-01-01 00:05:00,2\n2014-01-01 00:15:00,4\n2014-01-01 00:15:00,6\n")
     s = data.load_series(p)
     assert len(s) == 4
     assert s.index.freq is not None or pd.infer_freq(s.index) == "5min"

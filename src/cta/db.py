@@ -8,6 +8,7 @@ The schema (``schema.sql``) is shared too.
 from __future__ import annotations
 
 import sqlite3
+import threading
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -17,8 +18,16 @@ SQLITE_PREFIX = "sqlite:///"
 
 # Creation order (parents first); dropped in reverse when a run rebuilds a PostgreSQL schema.
 TABLES = (
-    "series", "label_windows", "hourly", "anomaly_events", "anomaly_metrics", "anomaly_sweep",
-    "forecast_metrics", "forecast_points", "capacity_estimates", "run_info",
+    "series",
+    "label_windows",
+    "hourly",
+    "anomaly_events",
+    "anomaly_metrics",
+    "anomaly_sweep",
+    "forecast_metrics",
+    "forecast_points",
+    "capacity_estimates",
+    "run_info",
 )
 VIEWS = ("v_series_overview",)
 
@@ -48,20 +57,38 @@ def sqlite_path(url: str | Path) -> Path:
 class Database:
     """Adapter over a DB-API connection. Use ``query``/``one`` for reads, ``insert_many`` for writes."""
 
-    def __init__(self, conn: Any, dialect: str) -> None:
+    def __init__(self, conn: Any, dialect: str, reconnect: Any = None) -> None:
         self._conn = conn
         self.dialect = dialect
+        self._reconnect = reconnect  # callable returning a fresh connection (read-only PostgreSQL only)
+        self._lock = threading.RLock()  # one connection is shared by FastAPI's worker threads
 
     def _sql(self, sql: str) -> str:
-        return sql.replace("?", "%s") if self.dialect == "postgresql" else sql
+        """Rewrite ``?`` to ``%s`` for PostgreSQL. Limitation: a ``?`` or ``%`` inside a SQL string literal
+        (for example ``LIKE 'cpu%'``) is not supported; pass such values as parameters instead."""
+        if self.dialect != "postgresql":
+            return sql
+        if "%" in sql:
+            raise ValueError("'%' in SQL text is not supported on PostgreSQL; pass the value as a parameter")
+        return sql.replace("?", "%s")
 
     def query(self, sql: str, *params: Any) -> list[dict]:
         """Run one statement and return all rows as dicts (empty for statements without a result)."""
-        cur = self._conn.execute(self._sql(sql), params)
+        text = self._sql(sql)
+        with self._lock:
+            try:
+                return self._run(text, params)
+            except Exception as e:
+                if self._reconnect is None or not _is_connection_error(e):
+                    raise
+                self._conn = self._reconnect()  # e.g. PostgreSQL restarted: reconnect once and retry
+                return self._run(text, params)
+
+    def _run(self, text: str, params: tuple) -> list[dict]:
+        cur = self._conn.execute(text, params)
         if cur.description is None:
             return []
-        rows = cur.fetchall()
-        return [dict(r) for r in rows]
+        return [dict(r) for r in cur.fetchall()]
 
     def one(self, sql: str, *params: Any) -> dict | None:
         rows = self.query(sql, *params)
@@ -87,16 +114,28 @@ class Database:
         self._conn.close()
 
 
+def _is_connection_error(e: Exception) -> bool:
+    try:
+        import psycopg
+    except ImportError:  # pragma: no cover
+        return False
+    return isinstance(e, psycopg.OperationalError | psycopg.InterfaceError)
+
+
 def _connect_postgres(dsn: str, *, read_only: bool) -> Database:
     try:
         import psycopg
         from psycopg.rows import dict_row
     except ImportError as e:  # pragma: no cover - depends on the optional extra
         raise RuntimeError('PostgreSQL needs the optional driver: pip install "cloud-telemetry-advisor[postgres]"') from e
-    conn = psycopg.connect(dsn, row_factory=dict_row, autocommit=read_only)
-    if read_only:
-        conn.execute("SET default_transaction_read_only = on")
-    return Database(conn, "postgresql")
+
+    def open_conn():
+        conn = psycopg.connect(dsn, row_factory=dict_row, autocommit=read_only)
+        if read_only:
+            conn.execute("SET default_transaction_read_only = on")
+        return conn
+
+    return Database(open_conn(), "postgresql", reconnect=open_conn if read_only else None)
 
 
 def connect(url: str | Path, *, read_only: bool = False) -> Database:

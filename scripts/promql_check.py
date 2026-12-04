@@ -75,12 +75,18 @@ def show_queries(csv: CsvSource, prom: PromQLSource, prom_url: str, db_path: Pat
     queries = [
         ("highest CPU in the last day", f"max_over_time({sel}[1d])"),
         ("95th percentile of the last day", f"quantile_over_time(0.95, {sel}[1d])"),
-        ("predicted CPU in 30 days, naive: linear fit on the raw last 3 days (dominated by the daily swing, do not use)",
-         f"predict_linear({sel}[3d], 30 * 86400)"),
-        ("predicted daily p95 in 30 days: linear fit on 13 trailing daily p95 values (what the capacity model does, in PromQL)",
-         f"predict_linear(quantile_over_time(0.95, {sel}[1d])[13d:1d], 30 * 86400)"),
-        ("network bytes per second over the last hour (rate-style: the series is a per-5-min sum, not a counter)",
-         f"sum_over_time({selector(net)}[1h]) / 3600"),
+        (
+            "predicted CPU in 30 days, naive: linear fit on the raw last 3 days (dominated by the daily swing, do not use)",
+            f"predict_linear({sel}[3d], 30 * 86400)",
+        ),
+        (
+            "predicted daily p95 in 30 days: linear fit on 13 trailing daily p95 values (what the capacity model does, in PromQL)",
+            f"predict_linear(quantile_over_time(0.95, {sel}[1d])[13d:1d], 30 * 86400)",
+        ),
+        (
+            "network bytes per second over the last hour (rate-style: the series is a per-5-min sum, not a counter)",
+            f"sum_over_time({selector(net)}[1h]) / 3600",
+        ),
     ]
     for label, expr in queries:
         t = end if net not in expr else prom.extent(net)[1]
@@ -92,8 +98,10 @@ def show_queries(csv: CsvSource, prom: PromQLSource, prom_url: str, db_path: Pat
     if db_path.exists():
         cap = connect_ro(db_path).one("SELECT * FROM capacity_estimates WHERE series_id=?", sid)
         at30 = cap["fitted_level"] + 30 * cap["slope_per_day"]
-        print(f"   capacity model for comparison (OLS on calendar-day p95, {db_path}): level now {cap['fitted_level']:.6g}, "
-              f"slope {cap['slope_per_day']:.4g}/day, level in 30 days {at30:.6g}")
+        print(
+            f"   capacity model for comparison (OLS on calendar-day p95, {db_path}): level now {cap['fitted_level']:.6g}, "
+            f"slope {cap['slope_per_day']:.4g}/day, level in 30 days {at30:.6g}"
+        )
 
 
 def main() -> int:

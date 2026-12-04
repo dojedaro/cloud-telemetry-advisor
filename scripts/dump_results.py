@@ -13,8 +13,16 @@ import hashlib
 import sqlite3
 
 TABLES = [
-    "series", "label_windows", "hourly", "anomaly_events", "anomaly_metrics", "anomaly_sweep",
-    "forecast_metrics", "forecast_points", "capacity_estimates", "run_info",
+    "series",
+    "label_windows",
+    "hourly",
+    "anomaly_events",
+    "anomaly_metrics",
+    "anomaly_sweep",
+    "forecast_metrics",
+    "forecast_points",
+    "capacity_estimates",
+    "run_info",
 ]
 FULL = ["anomaly_metrics", "anomaly_sweep", "forecast_metrics", "capacity_estimates"]
 

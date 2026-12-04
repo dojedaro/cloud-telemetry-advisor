@@ -24,8 +24,7 @@ def raw_dir(tmp_path_factory):
     """Two tiny NAB-format files + labels, so the full pipeline runs offline."""
     tmp_path = tmp_path_factory.mktemp("raw")
     labels = {}
-    for name, spikes, trend in (("ec2_cpu_utilization_aaaaaa", [1500], 1.5),
-                                ("ec2_network_in_bbbbbb", [], 0.0)):
+    for name, spikes, trend in (("ec2_cpu_utilization_aaaaaa", [1500], 1.5), ("ec2_network_in_bbbbbb", [], 0.0)):
         s = make_series(spike_at=spikes, trend=trend, name=name, seed=len(name))
         df = pd.DataFrame({"timestamp": s.index.strftime("%Y-%m-%d %H:%M:%S"), "value": s.values})
         df.to_csv(tmp_path / f"{name}.csv", index=False)

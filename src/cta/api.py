@@ -96,8 +96,11 @@ def create_app(db_url: Path | str | None = None, llm_client=None) -> FastAPI:
     def ask(q: Question):
         ans = advisor.ask(db, q.question, client=llm_client)
         return {
-            "question": ans.question, "answer": ans.answer, "mode": ans.mode,
-            "citations": ans.citations, "rows_considered": ans.rows_considered,
+            "question": ans.question,
+            "answer": ans.answer,
+            "mode": ans.mode,
+            "citations": ans.citations,
+            "rows_considered": ans.rows_considered,
         }
 
     return app

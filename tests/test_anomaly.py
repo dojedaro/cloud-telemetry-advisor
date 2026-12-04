@@ -8,8 +8,8 @@ from cta import anomaly as A
 def test_robust_z_flags_spike_and_not_normal_points():
     s = make_series(spike_at=[1500])
     z = A.robust_z_scores(s)
-    assert z[1500] > 5 and z[1500] > 3 * np.median(z[A.WARMUP:])
-    assert np.median(z[A.WARMUP:]) < 2
+    assert z[1500] > 5 and z[1500] > 3 * np.median(z[A.WARMUP :])
+    assert np.median(z[A.WARMUP :]) < 2
 
 
 def test_robust_z_flat_series_is_finite():

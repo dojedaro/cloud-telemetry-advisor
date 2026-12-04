@@ -138,9 +138,7 @@ class Event:
     peak_score: float
 
 
-def to_events(
-    index: pd.DatetimeIndex, flags: np.ndarray, scores: np.ndarray, gap: int = MERGE_GAP
-) -> list[Event]:
+def to_events(index: pd.DatetimeIndex, flags: np.ndarray, scores: np.ndarray, gap: int = MERGE_GAP) -> list[Event]:
     """Merge flagged points into events, bridging gaps of up to `gap` unflagged steps."""
     pos = np.flatnonzero(flags)
     if len(pos) == 0:
@@ -242,9 +240,7 @@ def sweep(base: str, s: pd.Series, windows, scores: np.ndarray | None = None) ->
     return rows
 
 
-def random_baseline(
-    s: pd.Series, windows, n_flags: int, n_draws: int = 50, seed: int = 0
-) -> list[EventEval]:
+def random_baseline(s: pd.Series, windows, n_flags: int, n_draws: int = 50, seed: int = 0) -> list[EventEval]:
     """Chance reference: flag the same number of random points (post-warmup) as a detector."""
     rng = np.random.default_rng(seed)
     n = len(s)
@@ -257,4 +253,3 @@ def random_baseline(
         events = to_events(s.index, flags, flags.astype(float))
         out.append(evaluate_events(events, s.index[flags], windows))
     return out
-
