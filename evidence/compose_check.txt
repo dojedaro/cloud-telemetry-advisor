@@ -1,0 +1,68 @@
+$ docker compose ps
+SERVICE      IMAGE                    STATUS
+api          cta-api                  Up About a minute (healthy)
+postgres     postgres:16              Up 3 minutes (healthy)
+prometheus   prom/prometheus:v3.5.0   Up 11 seconds
+
+$ docker compose logs loader (tail)
+loader-1  | done iio_us-east-1_i-a2eb1cd9_NetworkIn
+loader-1  | done rds_cpu_utilization_cc0c53
+loader-1  | done rds_cpu_utilization_e47b3b
+loader-1  | results: postgresql://cta:cta@postgres:5432/cta  triples: 18353
+
+$ curl localhost:8000/health
+{"status":"ok","series":17}
+
+$ curl localhost:8000/metrics/anomaly
+stl_q995 221.0 0.42
+iforest 203.0 0.39
+mad_q995 186.0 0.33
+mad 714.0 0.26
+stl 1095.0 0.21
+random 311.28 0.17
+
+$ curl localhost:8000/capacity?status=ok
+rds_cpu_utilization_cc0c53 ok 93.0
+rds_cpu_utilization_e47b3b ok 49.0
+
+$ curl -X POST /advisor/ask
+{"question":"When will the RDS CPU hit its threshold?","answer":"rds_cpu_utilization_cc0c53: trend of daily p95 reaches the threshold (80.00) in about 93 days (80% band 65 to 156 days); 30-day sizing factor 0.64 [R1]. rds_cpu_utilization_e47b3b: trend of daily p95 reaches the threshold (80.00) in about 49 days (80% band 35 to 79 days); 30-day sizing factor 1.06 [R2].","mode":"template","citations"
+
+$ curl prometheus query_range (first 3 samples)
+{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"cta_cpu_utilization","host":"24ae8d","series":"ec2_cpu_utilization_24ae8d","service":"EC2"},"values":[[1392388200,"0.132"],[1392388500,"0.134"],[1392388800,"0.134"],[1392389100,"0.134"],[1392389400,"0.134"]]}]}}
+
+$ curl prometheus: series count per metric
+{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"cta_cpu_utilization"},"value":[1392500000,"5"]}]}}
+
+$ docker compose down -v
+ Container cta-api-1 Stopping 
+ Container cta-prometheus-1 Stopping 
+ Container cta-prometheus-1 Stopped 
+ Container cta-prometheus-1 Removing 
+ Container cta-prometheus-1 Removed 
+ Container cta-prom-backfill-1 Stopping 
+ Container cta-prom-backfill-1 Stopped 
+ Container cta-prom-backfill-1 Removing 
+ Container cta-prom-backfill-1 Removed 
+ Container cta-api-1 Stopped 
+ Container cta-api-1 Removing 
+ Container cta-api-1 Removed 
+ Container cta-loader-1 Stopping 
+ Container cta-loader-1 Stopped 
+ Container cta-loader-1 Removing 
+ Container cta-loader-1 Removed 
+ Container cta-postgres-1 Stopping 
+ Container cta-postgres-1 Stopped 
+ Container cta-postgres-1 Removing 
+ Container cta-postgres-1 Removed 
+ Volume cta_cta-data Removing 
+ Volume cta_pgdata Removing 
+ Volume cta_prom-data Removing 
+ Network cta_default Removing 
+ Volume cta_cta-data Removed 
+ Volume cta_pgdata Removed 
+ Volume cta_prom-data Removed 
+ Network cta_default Removed 
+
+$ docker compose ps -a
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS

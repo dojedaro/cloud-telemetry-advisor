@@ -76,8 +76,7 @@ def estimate_capacity(daily_p95: pd.Series, metric: str, history: pd.Series) -> 
     thr = THRESHOLD_FRACTION * limit
     n = len(daily_p95)
     if n < MIN_DAYS:
-        return CapacityEstimate("insufficient_data", n, None, None, None, None, limit, thr, basis,
-                                None, None, None, None, None)
+        return CapacityEstimate("insufficient_data", n, None, None, None, None, limit, thr, basis, None, None, None, None, None)
     y = daily_p95.to_numpy(dtype=float)
     x = np.arange(n, dtype=float)
     fit = sm.OLS(y, sm.add_constant(x)).fit()
@@ -109,5 +108,4 @@ def estimate_capacity(daily_p95: pd.Series, metric: str, history: pd.Series) -> 
     else:
         required = float(max(observed_max, 0.0) / TARGET_UTILISATION)
     factor = required / limit
-    return CapacityEstimate(status, n, fitted, float(y[-1]), slope, p, limit, thr, basis,
-                            point, d_lo, d_hi, required, factor)
+    return CapacityEstimate(status, n, fitted, float(y[-1]), slope, p, limit, thr, basis, point, d_lo, d_hi, required, factor)

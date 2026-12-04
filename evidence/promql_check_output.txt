@@ -1,0 +1,51 @@
+1. Samples: csv vs query_range (avg_over_time(m[5m]) at step 300 s)
+   series                                 points same index  max |diff| values differing
+   ec2_cpu_utilization_24ae8d               4032       True           0                0
+   ec2_cpu_utilization_53ea38               4032       True           0                0
+   ec2_cpu_utilization_5f5533               4032       True           0                0
+   ec2_cpu_utilization_77c1ca               4032       True           0                0
+   ec2_cpu_utilization_825cc2               4034       True           0                0
+   ec2_cpu_utilization_ac20cd               4037       True           0                0
+   ec2_cpu_utilization_c6585a               4032       True           0                0
+   ec2_cpu_utilization_fe7f93               4032       True           0                0
+   ec2_disk_write_bytes_1ef3de              4730       True           0                0
+   ec2_disk_write_bytes_c0d644              4032       True           0                0
+   ec2_network_in_257a54                    4034       True           0                0
+   ec2_network_in_5abac7                    4730       True           0                0
+   elb_request_count_8c0756                 4040       True           0                0
+   grok_asg_anomaly                         4621       True           0                0
+   iio_us-east-1_i-a2eb1cd9_NetworkIn       1243       True           0                0
+   rds_cpu_utilization_cc0c53               4033       True           0                0
+   rds_cpu_utilization_e47b3b               4032       True           0                0
+
+2. Pipeline: full run from csv vs from PromQL (SQLite, every table)
+   promql  series               rows=    17 sha256=238025ec24245103
+   promql  label_windows        rows=    30 sha256=495622a7d915b8fd
+   promql  hourly               rows=  5660 sha256=7c9ff71ba062a012
+   promql  anomaly_events       rows=  2419 sha256=97b45ecee8ab475a
+   promql  anomaly_metrics      rows=   108 sha256=e4caeda6eff22192
+   promql  anomaly_sweep        rows=    18 sha256=9005595f2dbedcf1
+   promql  forecast_metrics     rows=    85 sha256=1d5ba23a43ae281a
+   promql  forecast_points      rows=  2040 sha256=d3c8aef264eddd02
+   promql  capacity_estimates   rows=    17 sha256=9dddbbb76058cdcf
+   promql  run_info             rows=     2 sha256=fb510b2dcfe84502
+   csv and promql dumps identical: True
+
+3. PromQL on the backfilled data, evaluated at the last sample of rds_cpu_utilization_e47b3b
+   highest CPU in the last day
+     max_over_time(cta_cpu_utilization{series="rds_cpu_utilization_e47b3b"}[1d])
+     -> 20.835
+   95th percentile of the last day
+     quantile_over_time(0.95, cta_cpu_utilization{series="rds_cpu_utilization_e47b3b"}[1d])
+     -> 18.0083
+   predicted CPU in 30 days, naive: linear fit on the raw last 3 days (dominated by the daily swing, do not use)
+     predict_linear(cta_cpu_utilization{series="rds_cpu_utilization_e47b3b"}[3d], 30 * 86400)
+     -> -150.612
+   predicted daily p95 in 30 days: linear fit on 13 trailing daily p95 values (what the capacity model does, in PromQL)
+     predict_linear(quantile_over_time(0.95, cta_cpu_utilization{series="rds_cpu_utilization_e47b3b"}[1d])[13d:1d], 30 * 86400)
+     -> 61.737
+   cross-check with pandas, p95 of the same last 288 samples: 18.0083
+   (daily p95 used by the capacity model, last full day: 18.0083)
+   capacity model for comparison (OLS on calendar-day p95, data\out\results.db): level now 27.4634, slope 1.085/day, level in 30 days 60.0172
+
+RESULT: PASS, identical

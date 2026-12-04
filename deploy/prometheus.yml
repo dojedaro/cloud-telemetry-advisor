@@ -1,0 +1,8 @@
+# Minimal Prometheus config for the demo: the NAB series are not scraped, they are backfilled
+# from OpenMetrics by promtool (see docker-compose.yml, service prom-backfill).
+global:
+  scrape_interval: 1m
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

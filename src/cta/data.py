@@ -89,19 +89,27 @@ def download(raw_dir: Path, files: list[str] | None = None, timeout: int = 60) -
     return out
 
 
-def load_series(path: Path) -> pd.Series:
-    """Load one NAB csv as a float Series on a regular 5-minute DatetimeIndex.
+def regularize(s: pd.Series, name: str) -> pd.Series:
+    """Put raw samples on a regular 5-minute grid (bin mean), interpolating short interior gaps.
 
-    Duplicated timestamps are averaged; missing steps become NaN and are
-    linearly interpolated (short gaps only, max 12 steps = 1 hour).
+    Missing steps become NaN and are linearly interpolated (max 12 steps = 1 hour); anything
+    else is dropped. Shared by every data source so they cannot diverge after this point.
     """
-    df = pd.read_csv(path, parse_dates=["timestamp"])
-    s = df.groupby("timestamp")["value"].mean().sort_index()
-    s = s.resample(f"{STEP_MINUTES}min").mean()
-    s = s.interpolate(limit=12, limit_area="inside")
-    s = s.dropna()
-    s.name = Path(path).stem
+    s = s.sort_index().resample(f"{STEP_MINUTES}min").mean()
+    s = s.interpolate(limit=12, limit_area="inside").dropna()
+    s.name = name
     return s.astype(float)
+
+
+def load_csv_samples(path: Path) -> pd.Series:
+    """Raw samples of one NAB csv, one value per timestamp (duplicated timestamps are averaged)."""
+    df = pd.read_csv(path, parse_dates=["timestamp"])
+    return df.groupby("timestamp")["value"].mean().sort_index()
+
+
+def load_series(path: Path) -> pd.Series:
+    """Load one NAB csv as a float Series on a regular 5-minute DatetimeIndex."""
+    return regularize(load_csv_samples(path), Path(path).stem)
 
 
 def load_windows(label_path: Path, series_id: str) -> list[tuple[pd.Timestamp, pd.Timestamp]]:

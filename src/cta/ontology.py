@@ -2,17 +2,18 @@
 
 Classes: Host (EC2Instance, RDSInstance, LoadBalancer, AutoScalingGroup), Metric,
 TimeSeries, LabeledWindow, AnomalyEvent, Forecast, CapacityEstimate.
-The T-box (schema) is built by `build_ontology()`; the A-box by `populate(graph, conn)`.
+The T-box (schema) is built by `build_ontology()`; the A-box by `populate(graph, db)`.
 """
 
 from __future__ import annotations
 
 import re
-import sqlite3
 from pathlib import Path
 
 from rdflib import RDF, RDFS, XSD, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import OWL
+
+from .db import Database
 
 CTA = Namespace("https://example.org/cta#")
 RES = Namespace("https://example.org/cta/resource/")
@@ -89,11 +90,15 @@ def build_ontology() -> Graph:
         g.add((CTA[name], RDFS.domain, CTA[dom]))
         g.add((CTA[name], RDFS.range, CTA[rng]))
     data_props = {
-        "seriesId": ("TimeSeries", XSD.string), "unit": ("Metric", XSD.string),
-        "startTime": (None, XSD.dateTime), "endTime": (None, XSD.dateTime),
-        "method": (None, XSD.string), "peakScore": ("AnomalyEvent", XSD.double),
+        "seriesId": ("TimeSeries", XSD.string),
+        "unit": ("Metric", XSD.string),
+        "startTime": (None, XSD.dateTime),
+        "endTime": (None, XSD.dateTime),
+        "method": (None, XSD.string),
+        "peakScore": ("AnomalyEvent", XSD.double),
         "isFalsePositive": ("AnomalyEvent", XSD.boolean),
-        "mae": ("Forecast", XSD.double), "mase": ("Forecast", XSD.double),
+        "mae": ("Forecast", XSD.double),
+        "mase": ("Forecast", XSD.double),
         "isBestForecaster": ("Forecast", XSD.boolean),
         "status": ("CapacityEstimate", XSD.string),
         "daysToThreshold": ("CapacityEstimate", XSD.double),
@@ -116,10 +121,9 @@ def _lit(v, dt):
     return Literal(v, datatype=dt)
 
 
-def populate(g: Graph, conn: sqlite3.Connection) -> Graph:
-    """Add instances from the results DB. `conn` may use sqlite3.Row or plain tuples."""
-    conn.row_factory = sqlite3.Row
-    q = conn.execute
+def populate(g: Graph, db: Database) -> Graph:
+    """Add instances from the results store (SQLite or PostgreSQL)."""
+    q = db.query
     for r in q("SELECT * FROM series"):
         ts_ = RES[f"ts/{slug(r['series_id'])}"]
         host = RES[f"host/{slug(r['service'])}_{slug(r['host'])}"]
@@ -161,9 +165,13 @@ def populate(g: Graph, conn: sqlite3.Connection) -> Graph:
             g.add((f, CTA.mase, _lit(float(r["mase"]), XSD.double)))
         g.add((f, CTA.isBestForecaster, _lit(bool(r["is_best"]), XSD.boolean)))
     num = {
-        "days_to_threshold": CTA.daysToThreshold, "days_pessimistic": CTA.daysPessimistic,
-        "days_optimistic": CTA.daysOptimistic, "sizing_factor_30d": CTA.sizingFactor30d,
-        "fitted_level": CTA.fittedLevel, "last_daily_p95": CTA.lastDailyP95, "slope_per_day": CTA.slopePerDay,
+        "days_to_threshold": CTA.daysToThreshold,
+        "days_pessimistic": CTA.daysPessimistic,
+        "days_optimistic": CTA.daysOptimistic,
+        "sizing_factor_30d": CTA.sizingFactor30d,
+        "fitted_level": CTA.fittedLevel,
+        "last_daily_p95": CTA.lastDailyP95,
+        "slope_per_day": CTA.slopePerDay,
     }
     for r in q("SELECT * FROM capacity_estimates"):
         c = RES[f"capacity/{slug(r['series_id'])}"]
@@ -176,8 +184,8 @@ def populate(g: Graph, conn: sqlite3.Connection) -> Graph:
     return g
 
 
-def build_graph(conn: sqlite3.Connection) -> Graph:
-    return populate(build_ontology(), conn)
+def build_graph(db: Database) -> Graph:
+    return populate(build_ontology(), db)
 
 
 def save_ontology(path: Path) -> None:
@@ -186,7 +194,8 @@ def save_ontology(path: Path) -> None:
 
 # Example SPARQL queries (also shown in the README and exercised by the tests).
 SPARQL_EXAMPLES = {
-    "hosts_with_unmatched_iforest_events": PREFIXES + """
+    "hosts_with_unmatched_iforest_events": PREFIXES
+    + """
 SELECT ?hostLabel (COUNT(?e) AS ?falsePositives) WHERE {
   ?e a cta:AnomalyEvent ; cta:method "iforest" ; cta:isFalsePositive true ;
      cta:detectedIn ?ts .
@@ -194,7 +203,8 @@ SELECT ?hostLabel (COUNT(?e) AS ?falsePositives) WHERE {
   ?host rdfs:label ?hostLabel .
 } GROUP BY ?hostLabel ORDER BY DESC(?falsePositives)
 """,
-    "cpu_hosts_needing_capacity": PREFIXES + """
+    "cpu_hosts_needing_capacity": PREFIXES
+    + """
 SELECT ?hostLabel ?days ?factor WHERE {
   ?c a cta:CapacityEstimate ; cta:status "ok" ; cta:estimateFor ?ts ;
      cta:daysToThreshold ?days ; cta:sizingFactor30d ?factor .
@@ -203,7 +213,8 @@ SELECT ?hostLabel ?days ?factor WHERE {
   ?host rdfs:label ?hostLabel .
 } ORDER BY ?days
 """,
-    "best_forecaster_by_metric_class": PREFIXES + """
+    "best_forecaster_by_metric_class": PREFIXES
+    + """
 SELECT ?metricClass ?method (COUNT(?f) AS ?wins) WHERE {
   ?f a cta:Forecast ; cta:isBestForecaster true ; cta:method ?method ; cta:forecastFor ?ts .
   ?ts cta:measures ?m .
