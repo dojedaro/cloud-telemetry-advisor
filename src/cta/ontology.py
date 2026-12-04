@@ -2,17 +2,18 @@
 
 Classes: Host (EC2Instance, RDSInstance, LoadBalancer, AutoScalingGroup), Metric,
 TimeSeries, LabeledWindow, AnomalyEvent, Forecast, CapacityEstimate.
-The T-box (schema) is built by `build_ontology()`; the A-box by `populate(graph, conn)`.
+The T-box (schema) is built by `build_ontology()`; the A-box by `populate(graph, db)`.
 """
 
 from __future__ import annotations
 
 import re
-import sqlite3
 from pathlib import Path
 
 from rdflib import RDF, RDFS, XSD, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import OWL
+
+from .db import Database
 
 CTA = Namespace("https://example.org/cta#")
 RES = Namespace("https://example.org/cta/resource/")
@@ -116,10 +117,9 @@ def _lit(v, dt):
     return Literal(v, datatype=dt)
 
 
-def populate(g: Graph, conn: sqlite3.Connection) -> Graph:
-    """Add instances from the results DB. `conn` may use sqlite3.Row or plain tuples."""
-    conn.row_factory = sqlite3.Row
-    q = conn.execute
+def populate(g: Graph, db: Database) -> Graph:
+    """Add instances from the results store (SQLite or PostgreSQL)."""
+    q = db.query
     for r in q("SELECT * FROM series"):
         ts_ = RES[f"ts/{slug(r['series_id'])}"]
         host = RES[f"host/{slug(r['service'])}_{slug(r['host'])}"]
@@ -176,8 +176,8 @@ def populate(g: Graph, conn: sqlite3.Connection) -> Graph:
     return g
 
 
-def build_graph(conn: sqlite3.Connection) -> Graph:
-    return populate(build_ontology(), conn)
+def build_graph(db: Database) -> Graph:
+    return populate(build_ontology(), db)
 
 
 def save_ontology(path: Path) -> None:

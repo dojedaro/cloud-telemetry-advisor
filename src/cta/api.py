@@ -2,46 +2,39 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from . import advisor
-from .db import connect_ro
-
-DEFAULT_DB = Path(os.environ.get("CTA_DB", "data/out/results.db"))
+from .config import Settings
+from .db import Database, connect_ro
 
 
 class Question(BaseModel):
     question: str = Field(min_length=3, max_length=500)
 
 
-def create_app(db_path: Path | str | None = None, llm_client=None) -> FastAPI:
-    db = Path(db_path) if db_path else DEFAULT_DB
+def create_app(db_url: Path | str | None = None, llm_client=None) -> FastAPI:
+    """Build the service over a results store (default: ``CTA_DB_URL``), opened read-only."""
+    db: Database = connect_ro(db_url or Settings.from_env().db_url)
     app = FastAPI(
         title="cloud-telemetry-advisor statistics service",
         description="Precomputed anomaly, forecast and capacity results over NAB AWS CloudWatch series.",
         version="0.1.0",
     )
-    conn = connect_ro(db)
-
-    def one(sql: str, *args):
-        return conn.execute(sql, args).fetchone()
-
-    def many(sql: str, *args) -> list[dict]:
-        return [dict(r) for r in conn.execute(sql, args).fetchall()]
+    many = db.query
 
     def require_series(series_id: str) -> dict:
-        r = one("SELECT * FROM series WHERE series_id=?", series_id)
+        r = db.one("SELECT * FROM series WHERE series_id=?", series_id)
         if r is None:
             raise HTTPException(404, f"unknown series {series_id!r}")
-        return dict(r)
+        return r
 
     @app.get("/health")
     def health():
-        n = one("SELECT COUNT(*) AS n FROM series")["n"]
+        n = db.one("SELECT COUNT(*) AS n FROM series")["n"]
         return {"status": "ok", "series": n}
 
     @app.get("/series")
@@ -58,7 +51,7 @@ def create_app(db_path: Path | str | None = None, llm_client=None) -> FastAPI:
     @app.get("/series/{series_id}")
     def get_series(series_id: str):
         s = require_series(series_id)
-        s["label_windows"] = many("SELECT * FROM label_windows WHERE series_id=?", series_id)
+        s["label_windows"] = many("SELECT * FROM label_windows WHERE series_id=? ORDER BY window_id", series_id)
         return s
 
     @app.get("/series/{series_id}/anomalies")
@@ -69,7 +62,7 @@ def create_app(db_path: Path | str | None = None, llm_client=None) -> FastAPI:
             sql += " AND matched_window_id IS NULL"
         return {
             "metrics": many("SELECT * FROM anomaly_metrics WHERE series_id=? AND method=?", series_id, method),
-            "events": many(sql + " ORDER BY start_ts", series_id, method),
+            "events": many(sql + " ORDER BY start_ts, event_id", series_id, method),
         }
 
     @app.get("/series/{series_id}/forecast")
@@ -80,11 +73,11 @@ def create_app(db_path: Path | str | None = None, llm_client=None) -> FastAPI:
     @app.get("/series/{series_id}/capacity")
     def capacity(series_id: str):
         require_series(series_id)
-        return dict(one("SELECT * FROM capacity_estimates WHERE series_id=?", series_id))
+        return db.one("SELECT * FROM capacity_estimates WHERE series_id=?", series_id)
 
     @app.get("/metrics/anomaly")
     def anomaly_metrics(series_id: str = Query("ALL")):
-        return many("SELECT * FROM anomaly_metrics WHERE series_id=? ORDER BY f1 DESC", series_id)
+        return many("SELECT * FROM anomaly_metrics WHERE series_id=? ORDER BY f1 DESC NULLS LAST, method", series_id)
 
     @app.get("/metrics/forecast")
     def forecast_summary():
@@ -101,7 +94,7 @@ def create_app(db_path: Path | str | None = None, llm_client=None) -> FastAPI:
 
     @app.post("/advisor/ask")
     def ask(q: Question):
-        ans = advisor.ask(conn, q.question, client=llm_client)
+        ans = advisor.ask(db, q.question, client=llm_client)
         return {
             "question": ans.question, "answer": ans.answer, "mode": ans.mode,
             "citations": ans.citations, "rows_considered": ans.rows_considered,
@@ -110,5 +103,5 @@ def create_app(db_path: Path | str | None = None, llm_client=None) -> FastAPI:
     return app
 
 
-def app_from_env() -> FastAPI:  # uvicorn cta.api:app_from_env --factory
+def app_from_env() -> FastAPI:  # uvicorn cta.api:app_from_env --factory (what `cta serve` runs)
     return create_app()

@@ -6,9 +6,13 @@ This repo is a small **statistics service over cloud server telemetry**. It take
 2. **resource-growth forecasts** from five methods, scored on a held-out day,
 3. **capacity estimates** (time to a threshold with an uncertainty band, and a 30-day sizing factor),
 
-then stores everything in **SQLite**, exposes it as an **RDF knowledge graph** (rdflib + SPARQL), serves it through a **FastAPI** service, and lets an **advisor** answer questions *only from those precomputed rows* and cite them. A static **dashboard** shows the same results.
+then stores everything in **SQLite or PostgreSQL** (same schema, same SQL), can read the telemetry from CSV or from a **Prometheus** server through PromQL, exposes it as an **RDF knowledge graph** (rdflib + SPARQL), serves it through a **FastAPI** service, and lets an **advisor** answer questions *only from those precomputed rows* and cite them. A static **dashboard** shows the same results.
 
 Live dashboard (GitHub Pages, no server): `docs/index.html`.
+
+![Dashboard: pooled detector table, forecast table and the series explorer](docs/dashboard.png)
+
+*Screenshot of `docs/index.html` served locally and captured with headless Chrome.*
 
 ## Results (from my run of `cta run`)
 
@@ -102,9 +106,10 @@ How to read it:
 | Stronger detectors | `stl`: robust STL (daily season, seasonal window longer than the series so one-off spikes are not absorbed into the seasonal part) residual, robust z-score. `iforest`: IsolationForest on engineered features (level, 5 min and 1 h differences, deviation from 1 h / 6 h means, 24 h median deviation, time of day), fit unsupervised per series. First 24 h ignored by all methods. |
 | Forecasting | Hourly means; last 24 h held out. `naive`, `seasonal_naive` (daily), `linear` trend, `ets` (statsmodels Holt-Winters, damped additive trend, additive daily season; every forecaster is clipped at 0 because these metrics cannot be negative), `gbm` (gradient boosting on 24 lags + hour, recursive). MAE and MASE. |
 | Capacity | OLS on daily p95, 80% band on the trend line, crossing day of the 80% threshold, sizing = upper-band p95 at +30 d / 0.7 target utilisation, divided by the limit. |
-| Storage | SQLite, schema in [`src/cta/schema.sql`](src/cta/schema.sql), example queries in [`sql/examples.sql`](sql/examples.sql). |
+| Storage | SQLite (default) or PostgreSQL 16, one schema in [`src/cta/schema.sql`](src/cta/schema.sql), example queries in [`sql/examples.sql`](sql/examples.sql) that run unchanged on both. |
+| Source | `CsvSource` (NAB files) or `PromQLSource` (`/api/v1/query_range` of a Prometheus holding the same series), both ending in the same `regularize()` step ([`src/cta/sources.py`](src/cta/sources.py)). |
 | Semantic layer | OWL/RDFS ontology in [`docs/ontology.ttl`](docs/ontology.ttl), populated from the DB by rdflib. |
-| Service | FastAPI over the read-only DB. No endpoint recomputes anything. |
+| Service | FastAPI over the read-only results store (SQLite or PostgreSQL). No endpoint recomputes anything. |
 | Advisor | Retrieves rows with plain SQL by intent and series, then answers from them (see below). |
 
 ### Semantic layer
@@ -149,13 +154,100 @@ python -I -m cta.cli download      # fetch NAB data into data/raw (gitignored, n
 python -I -m cta.cli run           # about 90 s: DB, graph, docs/data.js, docs/ontology.ttl
 python scripts/update_readme.py    # refresh the results block above
 python -I -m cta.cli ask "Which forecasting method is best?" --no-llm
-python -I -m cta.cli serve         # http://127.0.0.1:8000/docs
+python -I -m cta.cli serve         # http://127.0.0.1:8000/docs (add --db <dsn> for PostgreSQL)
 pytest -q && ruff check .
 ```
 
 API: `GET /series`, `/series/{id}`, `/series/{id}/anomalies?method=iforest`, `/series/{id}/forecast`, `/series/{id}/capacity`, `/metrics/anomaly`, `/metrics/forecast`, `/capacity?status=ok`, and `POST /advisor/ask {"question": "..."}`.
 
 The tests run offline on small synthetic fixtures in the NAB file format (planted spikes and trends), so they check the machinery, not the real-data numbers.
+
+### Code layout
+
+`config.py` (all defaults and `CTA_*` variables) · `sources.py` (CSV / PromQL, OpenMetrics export) · `data.py` (NAB loading, regularising) · `anomaly.py`, `forecast.py`, `capacity.py` (the statistics) · `pipeline.py` (compute, then one store step) · `db.py` (SQLite/PostgreSQL adapter) · `ontology.py`, `dashboard.py`, `advisor.py`, `api.py`, `cli.py`. A refactor that moved the code into this shape was checked to change nothing: `cta run` before and after gives byte-identical results tables, see [`evidence/refactor_before.txt`](evidence/refactor_before.txt) and [`evidence/refactor_after.txt`](evidence/refactor_after.txt) (row counts and a SHA-256 of every table, plus the metric tables in full; `diff` is empty).
+
+## PostgreSQL backend
+
+The results store is chosen by `--db` or `CTA_DB_URL`: a SQLite path (default `data/out/results.db`) or a DSN. The driver is an optional extra (`pip install -e ".[postgres]"`).
+
+```bash
+docker run -d --name cta-pg -e POSTGRES_USER=cta -e POSTGRES_PASSWORD=cta -e POSTGRES_DB=cta -p 5433:5432 postgres:16
+python -I -m cta.cli run --db postgresql://cta:cta@127.0.0.1:5433/cta      # about 100 s
+python -I -m cta.cli ask "Which forecasting method is best?" --no-llm --db postgresql://cta:cta@127.0.0.1:5433/cta
+CTA_DB_URL=postgresql://cta:cta@127.0.0.1:5433/cta python -I -m cta.cli serve
+psql postgresql://cta:cta@127.0.0.1:5433/cta -f sql/examples.sql
+```
+
+Real run (postgres:16.16 in Docker, full pipeline from the NAB files, same Windows machine as the SQLite run). `python scripts/dump_results.py <db>` prints row counts and a SHA-256 over the sorted rows of every table; the output for SQLite and PostgreSQL is identical, `diff` is empty ([`evidence/postgres_dump.txt`](evidence/postgres_dump.txt)):
+
+| table | rows | SQLite = PostgreSQL |
+|---|---:|---|
+| series / label_windows | 17 / 30 | identical |
+| hourly | 5,660 | identical |
+| anomaly_events | 2,419 | identical |
+| anomaly_metrics / anomaly_sweep | 108 / 18 | identical (every float bit for bit) |
+| forecast_metrics / forecast_points | 85 / 2,040 | identical |
+| capacity_estimates | 17 | identical |
+
+The RDF graph (`graph.ttl`) is byte-identical, and the seven queries of `sql/examples.sql` return the same rows on both engines ([`evidence/examples_postgres.txt`](evidence/examples_postgres.txt) = [`evidence/examples_sqlite.txt`](evidence/examples_sqlite.txt)). The only value that differs between engines is the dashboard's `AVG(mase)` aggregate, by one unit in the last place (1.1e-16, different summation order).
+
+What had to change to make one SQL work on both: `REAL` became `DOUBLE PRECISION` (PostgreSQL's `REAL` is 4 bytes), `ROUND` takes `CAST(x AS NUMERIC)`, a boolean expression became `CASE WHEN`, `ORDER BY x DESC` got `NULLS LAST` (PostgreSQL sorts NULLs first), and every ordering got a tie-breaker, because PostgreSQL returns rows in heap order where SQLite returns them in index order (this had silently reordered the dashboard's per-series tables until it was caught by the comparison).
+
+`tests/test_postgres.py` (15 tests) runs the pipeline into a real PostgreSQL and compares every table, the example SQL, the API, the graph, the dashboard export and the advisor with the SQLite run. It is skipped unless `CTA_TEST_POSTGRES_URL` is set; the CI job `postgres` starts a `postgres:16` service container, sets it, and fails if any of those tests is skipped.
+
+## Prometheus / PromQL source
+
+The same 17 series can live in Prometheus and be read back with PromQL. `cta export-openmetrics` writes them as OpenMetrics (one sample per original NAB timestamp, duplicated timestamps averaged; `cta_cpu_utilization{series="ec2_cpu_utilization_24ae8d",service="EC2",host="24ae8d"}`, likewise `cta_network_in`, `cta_disk_write_bytes`, `cta_request_count`, `cta_asg_metric`), and `promtool` backfills them into a real TSDB:
+
+```bash
+python -I -m cta.cli export-openmetrics                       # data/out/nab.om
+docker volume create cta-prom
+docker run --rm -v "$PWD/data/out:/in:ro" -v cta-prom:/prometheus --user 65534 --entrypoint promtool \
+  prom/prometheus:v3.5.0 tsdb create-blocks-from openmetrics /in/nab.om /prometheus
+docker run -d --name cta-prom -p 9090:9090 -v cta-prom:/prometheus prom/prometheus:v3.5.0 \
+  --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=36500d
+python -I -m cta.cli run --source promql --prom-url http://localhost:9090 --db data/out/promql.db
+```
+
+(The retention flag matters: the data is from 2013/2014 and the default 15 days would delete it.) `PromQLSource` finds where a series has data with one coarse `count_over_time(m[1d])` query, then reads it with `avg_over_time(m[5m])` at a 300 s step, evaluated 1 ms before the end of each 5-minute bin, which makes the window exactly the `[bin start, bin start + 5 min)` bin that pandas uses on the CSV path (tested on Prometheus 3.5; the 1 ms offset is chosen so that it should also hold on Prometheus 2, whose range window includes its left edge, but I did not run that). Labeled windows still come from the NAB label file.
+
+**Equivalence** ([`scripts/promql_check.py`](scripts/promql_check.py), full output in [`evidence/promql_check_output.txt`](evidence/promql_check_output.txt)): for all 17 series the 5-minute series from `query_range` has the same index and a maximum absolute difference of 0 against the CSV (including the 11 NAB rows with duplicate timestamps, the off-grid timestamps and the short gaps). Run end to end from PromQL, the whole pipeline stores the same 10 tables as from CSV: same row counts and same SHA-256 for every table (for example `anomaly_events` 2,419 rows, `forecast_metrics` 85, `capacity_estimates` 17). So detectors, forecasts and capacity estimates from the PromQL source equal the CSV ones exactly, not just approximately. This holds because the data was backfilled from the same samples at the same timestamps; a Prometheus that scraped the series itself would have its own sample times, and the bin-mean alignment would then matter.
+
+Useful PromQL on the backfilled data (evaluated at the last sample of `rds_cpu_utilization_e47b3b`, because the data is from 2014):
+
+```
+max_over_time(cta_cpu_utilization{series="rds_cpu_utilization_e47b3b"}[1d])                 -> 20.835
+quantile_over_time(0.95, cta_cpu_utilization{series="rds_cpu_utilization_e47b3b"}[1d])      -> 18.0083   (= pandas p95 of the same 288 samples)
+predict_linear(quantile_over_time(0.95, cta_cpu_utilization{series="rds_cpu_utilization_e47b3b"}[1d])[13d:1d], 30 * 86400)   -> 61.737
+sum_over_time(cta_network_in{series="ec2_network_in_5abac7"}[1h]) / 3600                    (bytes per second)
+```
+
+The third query is the capacity model in PromQL: a linear fit on 13 trailing daily p95 values, projected 30 days. It gives 61.7 where the stored OLS (on calendar-day p95) gives 60.0, the small gap being trailing-24h windows against calendar days. Fitting `predict_linear` on the raw last 3 days instead gives -150.6 (the daily swing dominates the slope), which is why the capacity model works on daily p95. `rate()` is deliberately not used: these CloudWatch series are per-period sums (gauges), not counters.
+
+The client is unit-tested without network ([`tests/test_promql_source.py`](tests/test_promql_source.py)) against recorded real Prometheus responses (`tests/fixtures/promql/`, made by `scripts/record_promql_fixtures.py`) and against a small Prometheus simulator on off-grid, gapped synthetic samples.
+
+## Docker and compose
+
+```bash
+docker compose up -d --build     # postgres + loader (download, OpenMetrics, pipeline) + promtool backfill + prometheus + api; about 3 min
+curl http://localhost:8000/health
+docker compose down -v
+```
+
+`Dockerfile` builds the FastAPI service (`cta serve --host 0.0.0.0`, non-root, with a healthcheck). `docker-compose.yml` has `postgres` (16), a one-shot `loader`, a one-shot `prom-backfill`, `prometheus` (v3.5.0) and `api`; ports are bound to 127.0.0.1 and the database password in the file is a demo value. Actual session on this repo (full output in [`evidence/compose_check.txt`](evidence/compose_check.txt)):
+
+```
+$ curl localhost:8000/health
+{"status":"ok","series":17}
+$ curl localhost:8000/metrics/anomaly      # method, events, F1
+stl_q995 221 0.42 | iforest 203 0.39 | mad_q995 186 0.33 | mad 714 0.26 | stl 1095 0.21 | random 311.28 0.17
+$ curl 'localhost:8000/capacity?status=ok'
+rds_cpu_utilization_cc0c53 ok 93.0 | rds_cpu_utilization_e47b3b ok 49.0
+$ curl -sG localhost:9090/api/v1/query_range --data-urlencode 'query=cta_cpu_utilization{series="ec2_cpu_utilization_24ae8d"}' ...
+{"status":"success", ... "values":[[1392388200,"0.132"],[1392388500,"0.134"], ...
+```
+
+The stack was then taken down with `docker compose down -v`. One caveat from that run: the pipeline inside the Linux container (Python 3.12, other BLAS builds) is not bit-identical to the Windows run. The detector metrics and sweep are identical, event spans and forecast rankings are identical, and the capacity statuses are identical, but `forecast_metrics` MAE/MASE differ by up to 5% for the Holt-Winters (`ets`) fits (optimiser path), and other floats by 1e-11 or less ([`evidence/compose_vs_native_numerics.txt`](evidence/compose_vs_native_numerics.txt)). The PostgreSQL and PromQL equivalence claims above compare runs on the same machine and library versions, and do not depend on this.
 
 ## Limitations
 
@@ -166,7 +258,10 @@ The tests run offline on small synthetic fixtures in the NAB file format (plante
 - **Thresholds and limits are assumptions.** The fixed cuts were not tuned on labels, but the capacity limit for non-CPU metrics (2x p99) is invented for illustration.
 - **Extrapolation.** Time to threshold extrapolates a linear trend of two weeks of data months ahead. The band covers trend-line uncertainty only, not model misspecification or seasonality beyond one day.
 - **Knowledge graph scope.** One host per file, so the graph demonstrates the modelling and queries, not cross-resource reasoning.
-- **Advisor.** The LLM path is unverified against the live API; the template path is the tested one.
+- **Advisor.** The LLM path is unverified against the live API (no API key was available; it has still never been run), the template path is the tested one.
+- **Backfilled, not scraped.** The PromQL equivalence is exact because the samples were backfilled from the same files. It says the client and the alignment are right, not that a Prometheus with its own scrape timing would give the same numbers.
+- **Cross-platform floats.** Results are reproducible on one machine and library set; across operating systems the Holt-Winters fits differ in the third digit (see Docker section).
+- **Demo stack.** The compose file uses a throwaway database password and is not hardened; the API has no authentication.
 
 ## Data and licenses
 

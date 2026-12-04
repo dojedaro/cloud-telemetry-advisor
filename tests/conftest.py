@@ -4,6 +4,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+SERIES = ["ec2_cpu_utilization_aaaaaa", "ec2_network_in_bbbbbb"]
+
 
 def make_series(n=288 * 8, seed=0, spike_at=None, spike=40.0, trend=0.0, name="synthetic"):
     """Daily-seasonal 5-minute series with optional spikes and a linear trend per day."""
@@ -17,9 +19,10 @@ def make_series(n=288 * 8, seed=0, spike_at=None, spike=40.0, trend=0.0, name="s
     return s
 
 
-@pytest.fixture()
-def raw_dir(tmp_path):
+@pytest.fixture(scope="session")
+def raw_dir(tmp_path_factory):
     """Two tiny NAB-format files + labels, so the full pipeline runs offline."""
+    tmp_path = tmp_path_factory.mktemp("raw")
     labels = {}
     for name, spikes, trend in (("ec2_cpu_utilization_aaaaaa", [1500], 1.5),
                                 ("ec2_network_in_bbbbbb", [], 0.0)):
@@ -35,10 +38,10 @@ def raw_dir(tmp_path):
     return tmp_path
 
 
-@pytest.fixture()
+@pytest.fixture(scope="session")
 def results_db(raw_dir, tmp_path_factory):
-    from cta import pipeline
+    from cta import pipeline, sources
 
     db = tmp_path_factory.mktemp("out") / "results.db"
-    pipeline.run(raw_dir, db, series_ids=["ec2_cpu_utilization_aaaaaa", "ec2_network_in_bbbbbb"])
+    pipeline.run(sources.CsvSource(raw_dir), db, raw_dir / "labels" / "combined_windows.json", series_ids=SERIES)
     return db

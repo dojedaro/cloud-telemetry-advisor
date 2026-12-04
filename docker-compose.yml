@@ -1,0 +1,72 @@
+# api + postgres + prometheus, all filled from the NAB series on first start (about 3 minutes):
+#   docker compose up -d --build        # then: curl http://localhost:8000/health
+#   docker compose down -v              # stop and delete the volumes
+# Host ports are bound to 127.0.0.1 only and can be moved with CTA_API_PORT / CTA_PG_PORT / CTA_PROM_PORT.
+name: cta
+
+x-db-url: &db_url postgresql://cta:cta@postgres:5432/cta
+
+services:
+  postgres:
+    image: postgres:16
+    environment: { POSTGRES_USER: cta, POSTGRES_PASSWORD: cta, POSTGRES_DB: cta }
+    ports: ["127.0.0.1:${CTA_PG_PORT:-5433}:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cta -d cta"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # One-shot: download NAB, write the OpenMetrics file for Prometheus, run the pipeline into PostgreSQL.
+  loader:
+    build: .
+    command: ["sh", "-c", "cta download && cta export-openmetrics && cta run"]
+    environment:
+      CTA_DB_URL: *db_url
+      CTA_RAW_DIR: /data/raw
+      CTA_OUT_DIR: /data/out
+      CTA_DOCS_DIR: /data/docs
+    user: "0"
+    volumes: [cta-data:/data]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  # One-shot: turn the OpenMetrics file into TSDB blocks (once; guarded so a second `up` does not duplicate them).
+  prom-backfill:
+    image: prom/prometheus:v3.5.0
+    user: "65534"
+    entrypoint: ["sh", "-c"]
+    command:
+      - >
+        [ -f /prometheus/.backfilled ] ||
+        (promtool tsdb create-blocks-from openmetrics /data/out/nab.om /prometheus && touch /prometheus/.backfilled)
+    volumes: ["cta-data:/data:ro", "prom-data:/prometheus"]
+    depends_on:
+      loader: { condition: service_completed_successfully }
+    restart: "no"
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=36500d   # the NAB data is from 2013/2014, the default 15 d would delete it
+    ports: ["127.0.0.1:${CTA_PROM_PORT:-9090}:9090"]
+    volumes: ["./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro", "prom-data:/prometheus"]
+    depends_on:
+      prom-backfill: { condition: service_completed_successfully }
+
+  api:
+    build: .
+    environment:
+      CTA_DB_URL: *db_url
+    ports: ["127.0.0.1:${CTA_API_PORT:-8000}:8000"]
+    depends_on:
+      loader: { condition: service_completed_successfully }
+
+volumes:
+  pgdata:
+  cta-data:
+  prom-data:

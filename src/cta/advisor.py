@@ -11,8 +11,9 @@ from __future__ import annotations
 import json
 import os
 import re
-import sqlite3
 from dataclasses import dataclass, field
+
+from .db import Database
 
 MODEL = "claude-haiku-5-5"
 CITE_RE = re.compile(r"\[R(\d+)\]")
@@ -83,10 +84,10 @@ def _fmt_p(p) -> str:
     return "n/a" if p is None else ("<0.001" if p < 0.001 else f"{p:.3f}" if p < 0.01 else f"{p:.2f}")
 
 
-def match_series(conn: sqlite3.Connection, question: str) -> list[str]:
+def match_series(db: Database, question: str) -> list[str]:
     """Series ids mentioned by id/host, else by service/metric words."""
     q = question.lower()
-    rows = conn.execute("SELECT series_id, service, metric, host FROM series ORDER BY series_id").fetchall()
+    rows = db.query("SELECT series_id, service, metric, host FROM series ORDER BY series_id")
     exact = [r["series_id"] for r in rows if r["series_id"].lower() in q or
              re.search(rf"\b{re.escape(r['host'].lower())}\b", q)]
     if exact:
@@ -104,10 +105,9 @@ def match_series(conn: sqlite3.Connection, question: str) -> list[str]:
     return out
 
 
-def retrieve(conn: sqlite3.Connection, question: str, max_rows: int = 24) -> list[Row]:
-    conn.row_factory = sqlite3.Row
+def retrieve(db: Database, question: str, max_rows: int = 24) -> list[Row]:
     intents = detect_intents(question)
-    ids = match_series(conn, question)
+    ids = match_series(db, question)
     rows: list[Row] = []
 
     def add(table: str, key: str, data) -> None:
@@ -121,11 +121,11 @@ def retrieve(conn: sqlite3.Connection, question: str, max_rows: int = 24) -> lis
         if intent == "capacity":
             if scope:
                 for sid in scope:
-                    r = conn.execute("SELECT * FROM capacity_estimates WHERE series_id=?", (sid,)).fetchone()
+                    r = db.one("SELECT * FROM capacity_estimates WHERE series_id=?", sid)
                     if r:
                         add("capacity_estimates", f"series_id={sid}", r)
             else:
-                for r in conn.execute(
+                for r in db.query(
                     "SELECT * FROM capacity_estimates WHERE status IN ('ok','already_exceeded') "
                     "ORDER BY COALESCE(days_to_threshold, 0)"
                 ):
@@ -133,22 +133,22 @@ def retrieve(conn: sqlite3.Connection, question: str, max_rows: int = 24) -> lis
         elif intent == "anomaly":
             if scope:
                 for sid in scope:
-                    for r in conn.execute(
-                        "SELECT * FROM anomaly_metrics WHERE series_id=? ORDER BY f1 DESC", (sid,)
+                    for r in db.query(
+                        "SELECT * FROM anomaly_metrics WHERE series_id=? ORDER BY f1 DESC NULLS LAST, method", sid
                     ):
                         add("anomaly_metrics", f"series_id={sid},method={r['method']}", r)
             else:
-                for r in conn.execute("SELECT * FROM anomaly_metrics WHERE series_id='ALL' ORDER BY f1 DESC"):
+                for r in db.query("SELECT * FROM anomaly_metrics WHERE series_id='ALL' ORDER BY f1 DESC NULLS LAST, method"):
                     add("anomaly_metrics", f"series_id=ALL,method={r['method']}", r)
         elif intent == "forecast":
             if scope:
                 for sid in scope:
-                    for r in conn.execute(
-                        "SELECT * FROM forecast_metrics WHERE series_id=? ORDER BY rank_in_series", (sid,)
+                    for r in db.query(
+                        "SELECT * FROM forecast_metrics WHERE series_id=? ORDER BY rank_in_series, method", sid
                     ):
                         add("forecast_metrics", f"series_id={sid},method={r['method']}", r)
             else:
-                for r in conn.execute(
+                for r in db.query(
                     "SELECT method, COUNT(*) AS n_series, AVG(mase) AS mean_mase, SUM(is_best) AS n_best "
                     "FROM forecast_metrics GROUP BY method ORDER BY mean_mase"
                 ):
@@ -236,8 +236,8 @@ def valid_citations(text: str, rows: list[Row]) -> list[str]:
     return list(dict.fromkeys(refs))
 
 
-def ask(conn: sqlite3.Connection, question: str, client=None, use_llm: bool | None = None) -> Answer:
-    rows = retrieve(conn, question)
+def ask(db: Database, question: str, client=None, use_llm: bool | None = None) -> Answer:
+    rows = retrieve(db, question)
     use = bool(os.environ.get("ANTHROPIC_API_KEY")) if use_llm is None else use_llm
     if client is not None and use_llm is None:
         use = True

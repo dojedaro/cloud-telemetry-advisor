@@ -1,0 +1,10 @@
+compose container (Linux, python 3.12) vs native Windows SQLite baseline
+anomaly_events       rows 2419/2419 max rel float diff 8.19e-12  non-float cells differing 0
+anomaly_metrics      rows 108/108 max rel float diff 0.00e+00  non-float cells differing 0
+anomaly_sweep        rows 18/18 max rel float diff 0.00e+00  non-float cells differing 0
+forecast_metrics     rows 85/85 max rel float diff 5.28e-02  non-float cells differing 0
+capacity_estimates   rows 17/17 max rel float diff 3.20e-14  non-float cells differing 0
+hourly               rows 5660/5660 max rel float diff 0.00e+00  non-float cells differing 0
+is_best/ranking identical: True
+capacity status identical: True
+event spans identical: True
