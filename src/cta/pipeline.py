@@ -162,7 +162,7 @@ def run(
         est = C.estimate_capacity(daily_percentile(s), meta.metric, s)
         cap_rows.append({
             "series_id": sid, "status": est.status, "n_days": est.n_days,
-            "current_p95": _f(est.current_p95), "slope_per_day": _f(est.slope_per_day),
+            "fitted_level": _f(est.fitted_level), "last_daily_p95": _f(est.last_daily_p95), "slope_per_day": _f(est.slope_per_day),
             "slope_p_value": _f(est.slope_p_value), "capacity_limit": est.capacity_limit,
             "threshold": est.threshold, "threshold_basis": est.threshold_basis,
             "days_to_threshold": _f(est.days_to_threshold), "days_optimistic": _f(est.days_lo),

@@ -50,10 +50,6 @@ cta:RequestCount a owl:Class ;
     rdfs:comment "Requests handled." ;
     rdfs:subClassOf cta:Metric .
 
-cta:currentP95 a owl:DatatypeProperty ;
-    rdfs:domain cta:CapacityEstimate ;
-    rdfs:range xsd:double .
-
 cta:daysOptimistic a owl:DatatypeProperty ;
     rdfs:domain cta:CapacityEstimate ;
     rdfs:range xsd:double .
@@ -77,6 +73,10 @@ cta:estimateFor a owl:ObjectProperty ;
     rdfs:domain cta:CapacityEstimate ;
     rdfs:range cta:TimeSeries .
 
+cta:fittedLevel a owl:DatatypeProperty ;
+    rdfs:domain cta:CapacityEstimate ;
+    rdfs:range xsd:double .
+
 cta:forecastFor a owl:ObjectProperty ;
     rdfs:domain cta:Forecast ;
     rdfs:range cta:TimeSeries .
@@ -92,6 +92,10 @@ cta:isBestForecaster a owl:DatatypeProperty ;
 cta:isFalsePositive a owl:DatatypeProperty ;
     rdfs:domain cta:AnomalyEvent ;
     rdfs:range xsd:boolean .
+
+cta:lastDailyP95 a owl:DatatypeProperty ;
+    rdfs:domain cta:CapacityEstimate ;
+    rdfs:range xsd:double .
 
 cta:mae a owl:DatatypeProperty ;
     rdfs:domain cta:Forecast ;

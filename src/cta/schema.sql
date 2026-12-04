@@ -92,7 +92,8 @@ CREATE TABLE capacity_estimates (       -- trend of daily p95, OLS, 80% band on 
   series_id             TEXT PRIMARY KEY REFERENCES series(series_id),
   status                TEXT NOT NULL, -- ok | already_exceeded | no_significant_growth | declining | beyond_horizon | insufficient_data
   n_days                INTEGER NOT NULL,
-  current_p95           REAL,
+  fitted_level          REAL,          -- OLS trend level on the last day (not an observed p95)
+  last_daily_p95        REAL,          -- observed p95 of the last day
   slope_per_day         REAL,
   slope_p_value         REAL,
   capacity_limit        REAL NOT NULL,

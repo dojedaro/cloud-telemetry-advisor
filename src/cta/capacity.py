@@ -4,7 +4,12 @@ Model: ordinary least squares on the daily 95th percentile of the metric. We rep
 day on which the fitted trend crosses a threshold, with an 80% confidence band on the
 *trend line* (not on single days), plus a 30-day sizing estimate.
 
-Only a significant POSITIVE slope gets a crossing day, a band and a trend-based sizing
+`already_exceeded` is decided first: the fitted trend level on the last day is at or above the
+threshold, whatever the slope's significance (it reports 0 days and trend-path sizing). A level
+shift is not a linear trend, so the fitted level can sit far from the last observed p95
+(`last_daily_p95` is stored alongside).
+
+Otherwise only a significant POSITIVE slope gets a crossing day, a band and a trend-based sizing
 (upper band of the trend 30 days out). A significant negative slope is `declining`; a
 slope that cannot be told from flat is `no_significant_growth`. For both, no band is
 reported and sizing uses the highest observed daily p95, because extrapolating the
@@ -46,7 +51,8 @@ def capacity_limit(metric: str, history: pd.Series) -> tuple[float, str]:
 class CapacityEstimate:
     status: str  # ok | already_exceeded | no_significant_growth | declining | beyond_horizon | insufficient_data
     n_days: int
-    current_p95: float | None
+    fitted_level: float | None  # OLS trend level on the last day (not an observed p95)
+    last_daily_p95: float | None  # observed p95 of the last day
     slope_per_day: float | None
     slope_p_value: float | None
     capacity_limit: float
@@ -70,7 +76,7 @@ def estimate_capacity(daily_p95: pd.Series, metric: str, history: pd.Series) -> 
     thr = THRESHOLD_FRACTION * limit
     n = len(daily_p95)
     if n < MIN_DAYS:
-        return CapacityEstimate("insufficient_data", n, None, None, None, limit, thr, basis,
+        return CapacityEstimate("insufficient_data", n, None, None, None, None, limit, thr, basis,
                                 None, None, None, None, None)
     y = daily_p95.to_numpy(dtype=float)
     x = np.arange(n, dtype=float)
@@ -82,12 +88,12 @@ def estimate_capacity(daily_p95: pd.Series, metric: str, history: pd.Series) -> 
     mean = np.maximum(pred["mean"].to_numpy(), 0.0)  # non-negative metrics: clip fitted levels
     lo = np.maximum(pred["mean_ci_lower"].to_numpy(), 0.0)
     hi = np.maximum(pred["mean_ci_upper"].to_numpy(), 0.0)
-    current = max(float(fit.params[0] + fit.params[1] * (n - 1)), 0.0)
+    fitted = max(float(fit.params[0] + fit.params[1] * (n - 1)), 0.0)
     h30 = SIZING_HORIZON_DAYS - 1
-    significant = p <= SIGNIFICANCE
+    significant = p < SIGNIFICANCE
     observed_max = float(np.max(y))
 
-    if current >= thr:
+    if fitted >= thr:
         status = "already_exceeded"
         point = d_hi = d_lo = 0.0
     elif significant and slope > 0:
@@ -99,9 +105,9 @@ def estimate_capacity(daily_p95: pd.Series, metric: str, history: pd.Series) -> 
         status = "declining" if significant else "no_significant_growth"
         point = d_hi = d_lo = None  # no crossing estimate and no band for a trend we do not trust
     if status in ("ok", "beyond_horizon", "already_exceeded"):
-        required = float(max(hi[h30], current, float(y[-1]), 0.0) / TARGET_UTILISATION)
+        required = float(max(hi[h30], fitted, float(y[-1]), 0.0) / TARGET_UTILISATION)
     else:
         required = float(max(observed_max, 0.0) / TARGET_UTILISATION)
     factor = required / limit
-    return CapacityEstimate(status, n, current, slope, p, limit, thr, basis,
+    return CapacityEstimate(status, n, fitted, float(y[-1]), slope, p, limit, thr, basis,
                             point, d_lo, d_hi, required, factor)

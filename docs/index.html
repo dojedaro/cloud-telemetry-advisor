@@ -222,7 +222,7 @@
       ["30-day sizing factor", c.sizing_factor_30d === null ? "n/a" : fmt(c.sizing_factor_30d, 2) + "x"],
     ];
     $("cap").innerHTML = items.map(i => `<div><div class="l" style="color:var(--mute);font-size:.82rem">${i[0]}</div><div class="n">${i[1]}</div></div>`).join("");
-    $("capNote").textContent = `Threshold ${compact(c.threshold)} = 80% of an assumed limit of ${compact(c.capacity_limit)} (${c.threshold_basis}); ${c.n_days} daily p95 points. ${noBand ? "Sizing uses the highest observed daily p95 because there is no significant growth trend to extrapolate. " : "Sizing uses the upper band of the trend 30 days out. "}A factor above 1 means the limit should grow; below 1 means over-provisioned. A band that starts at "?" means the earliest plausible crossing is already in the past or immediate.`;
+    $("capNote").textContent = `Threshold ${compact(c.threshold)} = 80% of an assumed limit of ${compact(c.capacity_limit)} (${c.threshold_basis}); ${c.n_days} daily p95 points. ${noBand ? "Sizing uses the highest observed daily p95 because there is no significant growth trend to extrapolate. " : "Sizing uses the upper band of the trend 30 days out. "}A factor above 1 means the limit should grow; below 1 means over-provisioned. ${noBand ? "" : 'A band that starts at "?" means the earliest plausible crossing is already in the past or immediate.'}`;
   }
 
   sel.onchange = meth.onchange = fm.onchange = draw;

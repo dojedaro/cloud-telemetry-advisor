@@ -100,7 +100,8 @@ def build_ontology() -> Graph:
         "daysPessimistic": ("CapacityEstimate", XSD.double),
         "daysOptimistic": ("CapacityEstimate", XSD.double),
         "sizingFactor30d": ("CapacityEstimate", XSD.double),
-        "currentP95": ("CapacityEstimate", XSD.double),
+        "fittedLevel": ("CapacityEstimate", XSD.double),
+        "lastDailyP95": ("CapacityEstimate", XSD.double),
         "slopePerDay": ("CapacityEstimate", XSD.double),
     }
     for name, (dom, rng) in data_props.items():
@@ -162,7 +163,7 @@ def populate(g: Graph, conn: sqlite3.Connection) -> Graph:
     num = {
         "days_to_threshold": CTA.daysToThreshold, "days_pessimistic": CTA.daysPessimistic,
         "days_optimistic": CTA.daysOptimistic, "sizing_factor_30d": CTA.sizingFactor30d,
-        "current_p95": CTA.currentP95, "slope_per_day": CTA.slopePerDay,
+        "fitted_level": CTA.fittedLevel, "last_daily_p95": CTA.lastDailyP95, "slope_per_day": CTA.slopePerDay,
     }
     for r in q("SELECT * FROM capacity_estimates"):
         c = RES[f"capacity/{slug(r['series_id'])}"]

@@ -96,7 +96,7 @@ def test_capacity_declining_is_labeled_clipped_and_bandless():
     est = C.estimate_capacity(daily_percentile(s), "network_in", s)
     assert est.status == "declining"
     assert est.slope_per_day < 0 and est.slope_p_value < C.SIGNIFICANCE
-    assert est.current_p95 >= 0
+    assert est.fitted_level >= 0
     assert est.days_to_threshold is None and est.days_lo is None and est.days_hi is None
     assert est.required_capacity_30d == pytest.approx(daily_percentile(s).max() / C.TARGET_UTILISATION)
 
