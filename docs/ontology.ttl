@@ -1,0 +1,173 @@
+@prefix cta: <https://example.org/cta#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.org/cta> a owl:Ontology .
+
+cta:AutoScalingGroup a owl:Class ;
+    rdfs:label "AutoScalingGroup" ;
+    rdfs:comment "A group of hosts that scales together." ;
+    rdfs:subClassOf cta:Host .
+
+cta:AutoScalingMetric a owl:Class ;
+    rdfs:label "AutoScalingMetric" ;
+    rdfs:comment "A metric of an auto scaling group." ;
+    rdfs:subClassOf cta:Metric .
+
+cta:CpuUtilization a owl:Class ;
+    rdfs:label "CpuUtilization" ;
+    rdfs:comment "CPU utilisation in percent." ;
+    rdfs:subClassOf cta:Metric .
+
+cta:DiskWriteBytes a owl:Class ;
+    rdfs:label "DiskWriteBytes" ;
+    rdfs:comment "Bytes written to disk." ;
+    rdfs:subClassOf cta:Metric .
+
+cta:EC2Instance a owl:Class ;
+    rdfs:label "EC2Instance" ;
+    rdfs:comment "A virtual machine host." ;
+    rdfs:subClassOf cta:Host .
+
+cta:LoadBalancer a owl:Class ;
+    rdfs:label "LoadBalancer" ;
+    rdfs:comment "A load balancer." ;
+    rdfs:subClassOf cta:Host .
+
+cta:NetworkIn a owl:Class ;
+    rdfs:label "NetworkIn" ;
+    rdfs:comment "Inbound network bytes." ;
+    rdfs:subClassOf cta:Metric .
+
+cta:RDSInstance a owl:Class ;
+    rdfs:label "RDSInstance" ;
+    rdfs:comment "A managed database host." ;
+    rdfs:subClassOf cta:Host .
+
+cta:RequestCount a owl:Class ;
+    rdfs:label "RequestCount" ;
+    rdfs:comment "Requests handled." ;
+    rdfs:subClassOf cta:Metric .
+
+cta:currentP95 a owl:DatatypeProperty ;
+    rdfs:domain cta:CapacityEstimate ;
+    rdfs:range xsd:double .
+
+cta:daysOptimistic a owl:DatatypeProperty ;
+    rdfs:domain cta:CapacityEstimate ;
+    rdfs:range xsd:double .
+
+cta:daysPessimistic a owl:DatatypeProperty ;
+    rdfs:domain cta:CapacityEstimate ;
+    rdfs:range xsd:double .
+
+cta:daysToThreshold a owl:DatatypeProperty ;
+    rdfs:domain cta:CapacityEstimate ;
+    rdfs:range xsd:double .
+
+cta:detectedIn a owl:ObjectProperty ;
+    rdfs:domain cta:AnomalyEvent ;
+    rdfs:range cta:TimeSeries .
+
+cta:endTime a owl:DatatypeProperty ;
+    rdfs:range xsd:dateTime .
+
+cta:estimateFor a owl:ObjectProperty ;
+    rdfs:domain cta:CapacityEstimate ;
+    rdfs:range cta:TimeSeries .
+
+cta:forecastFor a owl:ObjectProperty ;
+    rdfs:domain cta:Forecast ;
+    rdfs:range cta:TimeSeries .
+
+cta:hasWindow a owl:ObjectProperty ;
+    rdfs:domain cta:TimeSeries ;
+    rdfs:range cta:LabeledWindow .
+
+cta:isBestForecaster a owl:DatatypeProperty ;
+    rdfs:domain cta:Forecast ;
+    rdfs:range xsd:boolean .
+
+cta:isFalsePositive a owl:DatatypeProperty ;
+    rdfs:domain cta:AnomalyEvent ;
+    rdfs:range xsd:boolean .
+
+cta:mae a owl:DatatypeProperty ;
+    rdfs:domain cta:Forecast ;
+    rdfs:range xsd:double .
+
+cta:mase a owl:DatatypeProperty ;
+    rdfs:domain cta:Forecast ;
+    rdfs:range xsd:double .
+
+cta:matchesWindow a owl:ObjectProperty ;
+    rdfs:domain cta:AnomalyEvent ;
+    rdfs:range cta:LabeledWindow .
+
+cta:measures a owl:ObjectProperty ;
+    rdfs:domain cta:TimeSeries ;
+    rdfs:range cta:Metric .
+
+cta:method a owl:DatatypeProperty ;
+    rdfs:range xsd:string .
+
+cta:observedOn a owl:ObjectProperty ;
+    rdfs:domain cta:TimeSeries ;
+    rdfs:range cta:Host .
+
+cta:peakScore a owl:DatatypeProperty ;
+    rdfs:domain cta:AnomalyEvent ;
+    rdfs:range xsd:double .
+
+cta:seriesId a owl:DatatypeProperty ;
+    rdfs:domain cta:TimeSeries ;
+    rdfs:range xsd:string .
+
+cta:sizingFactor30d a owl:DatatypeProperty ;
+    rdfs:domain cta:CapacityEstimate ;
+    rdfs:range xsd:double .
+
+cta:slopePerDay a owl:DatatypeProperty ;
+    rdfs:domain cta:CapacityEstimate ;
+    rdfs:range xsd:double .
+
+cta:startTime a owl:DatatypeProperty ;
+    rdfs:range xsd:dateTime .
+
+cta:status a owl:DatatypeProperty ;
+    rdfs:domain cta:CapacityEstimate ;
+    rdfs:range xsd:string .
+
+cta:unit a owl:DatatypeProperty ;
+    rdfs:domain cta:Metric ;
+    rdfs:range xsd:string .
+
+cta:LabeledWindow a owl:Class ;
+    rdfs:label "LabeledWindow" ;
+    rdfs:comment "A human-labeled anomaly window from the benchmark." .
+
+cta:AnomalyEvent a owl:Class ;
+    rdfs:label "AnomalyEvent" ;
+    rdfs:comment "A detected anomalous interval, produced by a detection method." .
+
+cta:Forecast a owl:Class ;
+    rdfs:label "Forecast" ;
+    rdfs:comment "A holdout forecast evaluation of one method on one time series." .
+
+cta:Host a owl:Class ;
+    rdfs:label "Host" ;
+    rdfs:comment "A monitored compute or database resource." .
+
+cta:Metric a owl:Class ;
+    rdfs:label "Metric" ;
+    rdfs:comment "A kind of measurement (e.g. CPU utilisation)." .
+
+cta:TimeSeries a owl:Class ;
+    rdfs:label "TimeSeries" ;
+    rdfs:comment "A regular sequence of measurements of one metric on one host." .
+
+cta:CapacityEstimate a owl:Class ;
+    rdfs:label "CapacityEstimate" ;
+    rdfs:comment "A capacity sizing / time-to-threshold result for one time series." .
+

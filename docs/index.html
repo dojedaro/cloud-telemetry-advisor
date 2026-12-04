@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloud telemetry advisor: results dashboard</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --ink:#1d2330; --mute:#5b6475; --line:#dcdfe5;
+          --blue:#2a6fdb; --amber:#e8a317; --red:#c93c37; --green:#2b8a5a; --grey:#8a93a5; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151c; --card:#1a1f2a; --ink:#e8ebf2; --mute:#9aa3b5; --line:#2c3342;
+            --blue:#6ea3ff; --amber:#f0b73a; --red:#ff7b72; --green:#56c596; --grey:#7c869a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:1080px; margin:0 auto; padding:20px 16px 48px; }
+  h1 { font-size:1.45rem; margin:0 0 4px; }
+  h2 { font-size:1.05rem; margin:28px 0 10px; }
+  .sub { color:var(--mute); margin:0 0 18px; max-width:70ch; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+  .kpi .n { font-size:1.7rem; font-weight:650; font-variant-numeric:tabular-nums; }
+  .kpi .l { color:var(--mute); font-size:.82rem; }
+  table { width:100%; border-collapse:collapse; font-size:.88rem; font-variant-numeric:tabular-nums; }
+  th, td { text-align:right; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th:first-child, td:first-child { text-align:left; }
+  th { color:var(--mute); font-weight:600; }
+  .scroll { overflow-x:auto; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:10px; }
+  select { background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:6px;
+           padding:6px 8px; font:inherit; max-width:100%; }
+  svg { width:100%; min-width:620px; height:auto; display:block; }
+  html, body { overflow-x:hidden; max-width:100vw; }
+  .kpis > *, .cap > * { min-width:0; }
+  label { display:flex; gap:6px; align-items:center; min-width:0; }
+  @media (max-width:600px) { label { width:100%; } select { flex:1; min-width:0; } }
+  .legend { display:flex; flex-wrap:wrap; gap:14px; font-size:.82rem; color:var(--mute); margin-top:6px; }
+  .legend i { display:inline-block; width:14px; height:8px; margin-right:5px; border-radius:2px; vertical-align:middle; }
+  .cap { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .cap .n { font-size:1.2rem; font-weight:650; }
+  .note { color:var(--mute); font-size:.82rem; margin-top:6px; }
+  footer { color:var(--mute); font-size:.8rem; margin-top:30px; }
+  a { color:var(--blue); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Can a statistics service pre-compute what a capacity advisor needs from cloud telemetry?</h1>
+  <p class="sub">Anomaly detection, growth forecasting and capacity sizing over 17 real AWS CloudWatch series
+    (Numenta Anomaly Benchmark). Every number below comes from <code>cta run</code>; this page is static and
+    reads <code>data.js</code>.</p>
+
+  <div class="kpis" id="kpis"></div>
+
+  <h2>Anomaly detection, event level, all series pooled</h2>
+  <div class="card scroll"><table id="anomTable"></table>
+    <div class="note">Precision = detected events that overlap a labeled window; recall = labeled windows with at
+      least one flagged point; delay = minutes from window start to first flag. "random" flags the same number
+      of random points as iforest (mean of 50 draws), a chance reference.</div></div>
+
+  <h2>Forecast accuracy on the last 24 hours (17 series)</h2>
+  <div class="card scroll"><table id="fcTable"></table>
+    <div class="note">MASE is scaled by the in-sample seasonal-naive error (daily); below 1 beats it.</div></div>
+
+  <h2>Series explorer</h2>
+  <div class="row">
+    <label>Series <select id="sel"></select></label>
+    <label>Detector <select id="meth">
+      <option value="iforest">iforest (top 0.5% scores)</option>
+      <option value="mad">mad (robust z &gt; 5)</option>
+      <option value="stl">stl (residual z &gt; 5)</option></select></label>
+    <label>Forecaster <select id="fm"></select></label>
+  </div>
+  <div class="card scroll">
+    <svg id="chart1" viewBox="0 0 960 300" role="img" aria-label="Series with labeled windows and detected events"></svg>
+    <div class="legend">
+      <span><i style="background:var(--amber);opacity:.45"></i>labeled anomaly window</span>
+      <span><i style="background:var(--blue)"></i>detected event overlapping a window</span>
+      <span><i style="background:var(--red)"></i>detected event, no window (false positive)</span>
+      <span><i style="background:var(--grey)"></i>hourly mean of the 5-minute series</span>
+    </div>
+    <div class="note" id="anomNote"></div>
+  </div>
+  <div class="card scroll" style="margin-top:10px">
+    <svg id="chart2" viewBox="0 0 960 240" role="img" aria-label="Holdout forecast versus actual"></svg>
+    <div class="legend">
+      <span><i style="background:var(--grey)"></i>actual (last 4 days, hourly)</span>
+      <span><i style="background:var(--green)"></i>forecast of held-out last 24 hours</span>
+    </div>
+    <div class="note" id="fcNote"></div>
+  </div>
+  <h2>Capacity sizing</h2>
+  <div class="card"><div class="cap" id="cap"></div><div class="note" id="capNote"></div></div>
+
+  <footer>Data: Numenta Anomaly Benchmark (realAWSCloudwatch), MIT licensed, hourly means shown here.
+    Not database telemetry; about two weeks of 5-minute data per series.
+    Code: MIT. See the README for method and limitations.</footer>
+</main>
+<script src="data.js"></script>
+<script>
+(function () {
+  const D = window.CTA_DATA;
+  const $ = (id) => document.getElementById(id);
+  const fmt = (v, d = 2) => (v === null || v === undefined ? "n/a" : Number(v).toFixed(d));
+  const t = (s) => new Date(s + "Z").getTime();
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (name, attrs, parent) => {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+  const compact = (v) => {
+    const a = Math.abs(v);
+    if (a >= 1e9) return (v / 1e9).toFixed(1) + "G";
+    if (a >= 1e6) return (v / 1e6).toFixed(1) + "M";
+    if (a >= 1e3) return (v / 1e3).toFixed(1) + "k";
+    return a < 10 ? v.toFixed(2) : v.toFixed(0);
+  };
+
+  // ---- KPIs
+  const bestAnom = D.anomaly_overall.filter(r => r.method !== "random")[0];
+  const rand = D.anomaly_overall.find(r => r.method === "random");
+  const nWin = D.series.reduce((a, s) => a + s.n_label_windows, 0);
+  const bestFc = D.forecast_summary[0];
+  const act = D.series.filter(s => s.capacity && ["ok", "already_exceeded"].includes(s.capacity.status)).length;
+  const kp = [
+    [D.series.length, "real CloudWatch series"],
+    [nWin, "labeled anomaly windows"],
+    [fmt(bestAnom.f1, 2), "best event F1 (" + bestAnom.method + "); chance " + fmt(rand.f1, 2)],
+    [fmt(bestFc.mean_mase, 2), "lowest mean MASE (" + bestFc.method + ")"],
+    [act, "series with an actionable capacity status"],
+  ];
+  $("kpis").innerHTML = kp.map(k => `<div class="card kpi"><div class="n">${k[0]}</div><div class="l">${k[1]}</div></div>`).join("");
+
+  // ---- tables
+  $("anomTable").innerHTML = "<tr><th>method</th><th>events</th><th>precision</th><th>recall</th><th>F1</th><th>windows found</th><th>mean delay (min)</th></tr>" +
+    D.anomaly_overall.map(r => `<tr><td>${r.method}</td><td>${fmt(r.n_events, 0)}</td><td>${fmt(r.precision)}</td><td>${fmt(r.recall)}</td><td>${fmt(r.f1)}</td><td>${fmt(r.windows_detected, 0)}/${fmt(r.n_windows, 0)}</td><td>${fmt(r.mean_delay_min, 0)}</td></tr>`).join("");
+  $("fcTable").innerHTML = "<tr><th>method</th><th>mean MASE</th><th>series where best</th></tr>" +
+    D.forecast_summary.map(r => `<tr><td>${r.method}</td><td>${fmt(r.mean_mase)}</td><td>${r.n_best} of ${r.n_series}</td></tr>`).join("");
+
+  // ---- explorer
+  const sel = $("sel"), meth = $("meth"), fm = $("fm");
+  D.series.forEach((s, i) => sel.add(new Option(s.series_id + (s.n_label_windows ? " (" + s.n_label_windows + " windows)" : " (no windows)"), i)));
+  ["naive", "seasonal_naive", "linear", "ets", "gbm"].forEach(m => fm.add(new Option(m, m)));
+
+  function axes(svg, W, H, m, x0, x1, y0, y1, ticksX) {
+    const X = (v) => m.l + (v - x0) / (x1 - x0) * (W - m.l - m.r);
+    const Y = (v) => H - m.b - (v - y0) / (y1 - y0 || 1) * (H - m.t - m.b);
+    for (let i = 0; i <= 4; i++) {
+      const v = y0 + (y1 - y0) * i / 4, y = Y(v);
+      el("line", { x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: "var(--line)", "stroke-width": 1 }, svg);
+      const tx = el("text", { x: m.l - 6, y: y + 4, "text-anchor": "end", "font-size": 11, fill: "var(--mute)" }, svg);
+      tx.textContent = compact(v);
+    }
+    for (let i = 0; i <= ticksX; i++) {
+      const v = x0 + (x1 - x0) * i / ticksX, x = X(v);
+      const d = new Date(v);
+      const tx = el("text", { x: x, y: H - 8, "text-anchor": i === 0 ? "start" : i === ticksX ? "end" : "middle", "font-size": 11, fill: "var(--mute)" }, svg);
+      tx.textContent = (d.getUTCMonth() + 1) + "/" + d.getUTCDate() + " " + String(d.getUTCHours()).padStart(2, "0") + "h";
+    }
+    return { X, Y };
+  }
+
+  function draw() {
+    const s = D.series[+sel.value], mname = meth.value;
+    // chart 1
+    const svg = $("chart1"); svg.innerHTML = "";
+    const W = 960, H = 300, m = { l: 56, r: 12, t: 12, b: 28 };
+    const ts = s.t.map(t), x0 = ts[0], x1 = ts[ts.length - 1];
+    let y0 = Math.min(...s.v), y1 = Math.max(...s.v);
+    const pad = (y1 - y0) * 0.08 || 1; y0 = Math.max(0, y0 - pad); y1 += pad;
+    const strip = 16;
+    const { X, Y } = axes(svg, W, H - strip, m, x0, x1, y0, y1, 6);
+    s.windows.forEach(w => {
+      el("rect", { x: X(t(w.start_ts)), y: m.t, width: Math.max(2, X(t(w.end_ts)) - X(t(w.start_ts))), height: H - strip - m.t - m.b, fill: "var(--amber)", opacity: 0.28 }, svg);
+    });
+    el("polyline", { points: ts.map((x, i) => X(x).toFixed(1) + "," + Y(s.v[i]).toFixed(1)).join(" "), fill: "none", stroke: "var(--grey)", "stroke-width": 1.3 }, svg);
+    const evs = s.events[mname];
+    evs.forEach(e => {
+      const xa = X(t(e.start_ts)), xb = X(t(e.end_ts));
+      el("rect", { x: xa, y: H - strip - m.b + 6, width: Math.max(2.5, xb - xa), height: 10, fill: e.tp ? "var(--blue)" : "var(--red)", opacity: 0.9 }, svg);
+      el("line", { x1: xa, x2: xa, y1: m.t, y2: H - strip - m.b, stroke: e.tp ? "var(--blue)" : "var(--red)", "stroke-width": 1, opacity: 0.35 }, svg);
+    });
+    const am = s.anomaly_metrics.find(r => r.method === mname);
+    const tp = evs.filter(e => e.tp).length;
+    $("anomNote").textContent = `${s.series_id}: ${s.n_label_windows} labeled window(s); ${mname} raised ${evs.length} event(s), ${tp} overlap a window, ${evs.length - tp} do not. ` +
+      (am && am.recall !== null ? `Windows found ${fmt(am.windows_detected, 0)}/${fmt(am.n_windows, 0)}.` : "No labeled windows, so every event is a false positive.");
+
+    // chart 2
+    const svg2 = $("chart2"); svg2.innerHTML = "";
+    const fp = s.forecast_points[fm.value];
+    if (!fp) { $("fcNote").textContent = "Series too short for the forecast comparison."; return capacity(s); }
+    const n0 = s.t.length - 24 - 72;
+    const ctx = s.t.slice(Math.max(0, n0)).map((tt, i) => [t(tt), s.v[Math.max(0, n0) + i]]);
+    const allv = ctx.map(c => c[1]).concat(fp.yhat);
+    let a0 = Math.min(...allv), a1 = Math.max(...allv); const ap = (a1 - a0) * 0.08 || 1; a0 = Math.max(0, a0 - ap); a1 += ap;
+    const H2 = 240;
+    const ax = axes(svg2, 960, H2, { l: 56, r: 12, t: 12, b: 28 }, ctx[0][0], ctx[ctx.length - 1][0], a0, a1, 4);
+    const hx = ax.X(t(fp.t[0]));
+    el("rect", { x: hx, y: 12, width: 960 - 12 - hx, height: H2 - 40, fill: "var(--green)", opacity: 0.07 }, svg2);
+    el("polyline", { points: ctx.map(c => ax.X(c[0]).toFixed(1) + "," + ax.Y(c[1]).toFixed(1)).join(" "), fill: "none", stroke: "var(--grey)", "stroke-width": 1.6 }, svg2);
+    el("polyline", { points: fp.t.map((tt, i) => ax.X(t(tt)).toFixed(1) + "," + ax.Y(fp.yhat[i]).toFixed(1)).join(" "), fill: "none", stroke: "var(--green)", "stroke-width": 2, "stroke-dasharray": "5 3" }, svg2);
+    const fmx = s.forecast_metrics.find(r => r.method === fm.value);
+    $("fcNote").textContent = fmx ? `${fm.value}: MAE ${compact(fmx.mae)}, MASE ${fmt(fmx.mase)}, rank ${fmx.rank_in_series} of 5 on this series${fmx.is_best ? " (best)" : ""}.` : "";
+    capacity(s);
+  }
+
+  function capacity(s) {
+    const c = s.capacity;
+    if (!c) { $("cap").innerHTML = ""; return; }
+    const band = (c.days_pessimistic === null && c.days_optimistic === null) ? "not within 365 d" :
+      `${c.days_pessimistic === null ? "?" : fmt(c.days_pessimistic, 0)} to ${c.days_optimistic === null ? ">365" : fmt(c.days_optimistic, 0)} d`;
+    const items = [
+      ["status", c.status.replace(/_/g, " ")],
+      ["days to threshold", c.days_to_threshold === null ? "none" : fmt(c.days_to_threshold, 0)],
+      ["80% band", band],
+      ["slope / day (p)", c.slope_per_day === null ? "n/a" : compact(c.slope_per_day) + " (" + fmt(c.slope_p_value, 2) + ")"],
+      ["30-day sizing factor", c.sizing_factor_30d === null ? "n/a" : fmt(c.sizing_factor_30d, 2) + "x"],
+    ];
+    $("cap").innerHTML = items.map(i => `<div><div class="l" style="color:var(--mute);font-size:.82rem">${i[0]}</div><div class="n">${i[1]}</div></div>`).join("");
+    $("capNote").textContent = `Threshold ${compact(c.threshold)} = 80% of an assumed limit of ${compact(c.capacity_limit)} (${c.threshold_basis}); ${c.n_days} daily p95 points. A factor above 1 means the limit should grow; below 1 means over-provisioned. A band that starts at "?" means the earliest plausible crossing is already in the past or immediate.`;
+  }
+
+  sel.onchange = meth.onchange = fm.onchange = draw;
+  sel.value = Math.max(0, D.series.findIndex(s => s.series_id === "ec2_cpu_utilization_fe7f93"));
+  fm.value = "ets";
+  draw();
+})();
+</script>
+</body>
+</html>
