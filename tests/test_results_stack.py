@@ -175,7 +175,7 @@ def test_dashboard_export(results_db, tmp_path):
     d = dashboard.export(results_db, out)
     assert out.read_text().startswith("window.CTA_DATA = ")
     assert len(d["series"]) == 2 and d["series"][0]["t"]
-    assert set(d["series"][0]["events"]) == {"mad", "stl", "iforest"}
+    assert set(d["series"][0]["events"]) == {"mad", "stl", "iforest", "stl_q995"}
 
 
 def test_readme_has_results_markers_and_no_company_name():
@@ -184,3 +184,12 @@ def test_readme_has_results_markers_and_no_company_name():
     t = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
     assert "<!-- RESULTS:START -->" in t and "<!-- RESULTS:END -->" in t
     assert t.startswith("# ") and "question" in t.split("\n\n")[1].lower() or "?" in t[:400]
+
+
+def test_advisor_offtopic_question_gets_no_rows(results_db, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    conn = connect_ro(results_db)
+    assert advisor.detect_intents("What is the weather?") == []
+    ans = advisor.ask(conn, "What is the weather?")
+    assert ans.rows_considered == 0 and ans.citations == []
+    assert "No precomputed result rows" in ans.answer

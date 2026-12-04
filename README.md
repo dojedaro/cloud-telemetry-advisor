@@ -53,8 +53,8 @@ The headline is deliberately unglamorous: on 17 series and 30 labeled windows, t
 
 | method | mean MASE | median MASE | series where best |
 |---|---:|---:|---:|
+| ets | 0.68 | 0.71 | 2 of 17 |
 | naive | 0.71 | 0.56 | 9 of 17 |
-| ets | 0.72 | 0.74 | 2 of 17 |
 | gbm | 0.80 | 0.75 | 4 of 17 |
 | seasonal_naive | 1.05 | 0.84 | 2 of 17 |
 | linear | 2.16 | 1.15 | 0 of 17 |
@@ -63,33 +63,35 @@ The headline is deliberately unglamorous: on 17 series and 30 labeled windows, t
 
 | series | status | days to threshold | band (days) | slope p-value | 30-day sizing factor |
 |---|---|---:|---|---:|---:|
-| ec2_cpu_utilization_24ae8d | no_significant_growth | n/a | none within 365 | 0.38 | 0.00 |
+| ec2_cpu_utilization_24ae8d | no_significant_growth | n/a | n/a | 0.38 | 0.00 |
 | ec2_cpu_utilization_53ea38 | beyond_horizon | n/a | none within 365 | 0.09 | 0.03 |
-| ec2_cpu_utilization_5f5533 | no_significant_growth | n/a | none within 365 | 0.00 | 0.59 |
-| ec2_cpu_utilization_77c1ca | no_significant_growth | n/a | 1 to >365 | 0.55 | 2.01 |
+| ec2_cpu_utilization_5f5533 | declining | n/a | n/a | <0.001 | 0.76 |
+| ec2_cpu_utilization_77c1ca | no_significant_growth | n/a | n/a | 0.55 | 1.41 |
 | ec2_cpu_utilization_825cc2 | already_exceeded | 0 | 0 to 0 | 0.11 | 1.38 |
-| ec2_cpu_utilization_ac20cd | no_significant_growth | n/a | 5 to 176 | 0.15 | 2.41 |
-| ec2_cpu_utilization_c6585a | no_significant_growth | n/a | none within 365 | 0.67 | 0.00 |
-| ec2_cpu_utilization_fe7f93 | no_significant_growth | n/a | 9 to >365 | 0.51 | 2.12 |
-| ec2_disk_write_bytes_1ef3de | no_significant_growth | n/a | 129 to >365 | 0.85 | 0.40 |
-| ec2_disk_write_bytes_c0d644 | no_significant_growth | n/a | 35 to >365 | 0.85 | 1.04 |
-| ec2_network_in_257a54 | no_significant_growth | n/a | none within 365 | 0.00 | 0.06 |
-| ec2_network_in_5abac7 | no_significant_growth | n/a | none within 365 | 0.80 | 0.13 |
-| elb_request_count_8c0756 | no_significant_growth | n/a | 343 to >365 | 0.35 | 0.54 |
-| grok_asg_anomaly | no_significant_growth | n/a | none within 365 | 0.01 | 0.34 |
+| ec2_cpu_utilization_ac20cd | no_significant_growth | n/a | n/a | 0.15 | 1.42 |
+| ec2_cpu_utilization_c6585a | no_significant_growth | n/a | n/a | 0.67 | 0.00 |
+| ec2_cpu_utilization_fe7f93 | no_significant_growth | n/a | n/a | 0.51 | 0.79 |
+| ec2_disk_write_bytes_1ef3de | no_significant_growth | n/a | n/a | 0.85 | 0.42 |
+| ec2_disk_write_bytes_c0d644 | no_significant_growth | n/a | n/a | 0.85 | 0.77 |
+| ec2_network_in_257a54 | declining | n/a | n/a | <0.001 | 0.71 |
+| ec2_network_in_5abac7 | no_significant_growth | n/a | n/a | 0.80 | 0.14 |
+| elb_request_count_8c0756 | no_significant_growth | n/a | n/a | 0.35 | 0.55 |
+| grok_asg_anomaly | declining | n/a | n/a | 0.010 | 0.70 |
 | iio_us-east-1_i-a2eb1cd9_NetworkIn | insufficient_data | n/a | n/a | n/a | n/a |
-| rds_cpu_utilization_cc0c53 | ok | 93 | 65 to 156 | 0.00 | 0.64 |
-| rds_cpu_utilization_e47b3b | ok | 49 | 35 to 79 | 0.00 | 1.06 |
+| rds_cpu_utilization_cc0c53 | ok | 93 | 65 to 156 | 0.005 | 0.64 |
+| rds_cpu_utilization_e47b3b | ok | 49 | 35 to 79 | 0.002 | 1.06 |
 <!-- RESULTS:END -->
 
 How to read it:
 
 - **Event level.** Flagged points are merged into events (gaps up to 30 minutes). An event is a true positive if it overlaps a labeled window; a window is found if any flagged point falls inside it. Precision is TP events / events; recall is windows found / windows.
+- **Precision counts events, and fragmenting helps it.** Every event that overlaps a window counts as a true positive, so a detector that splits one window into several events gains precision. Read precision together with the event count, and treat recall (windows found) as the fragmentation-free number.
+- **Batch versus online detectors.** `mad` is a trailing, online detector: each point is scored from the previous 24 h only. `stl` (two-sided STL over the full series) and `iforest` (fit, and the per-series score quantile, on the full series) are retrospective batch detectors. Their delay and F1 are therefore not like for like with `mad`, and none of this is the streaming setting NAB was designed for. No thresholds use labels.
 - **NAB windows are wide** (in these series the labeled windows cover 8.5% to 10% of the samples), so recall is easy to get by alerting a lot. That is why a random reference with a matched alert budget is included: it already finds about 60% of windows. Compare precision and F1 against it, not recall alone.
 - **Delay** is measured from the window start; the labeled anomaly sits at the window centre, so a position of 0.5 means "flagged at the label". A low delay for `mad` and `stl` mostly reflects that they alert far more often.
 - **`mad`, `stl`** use a fixed score cut of 5 chosen before looking at labels; **`iforest`, `mad_q995`, `stl_q995`** flag the top 0.5% of scores per series (an equal alert budget). The sensitivity table shows what other cuts would give: F1 keeps rising for iforest as the alert budget shrinks (0.998 quantile gives the best F1 in the table) because precision improves faster than recall falls, so a single F1 number depends heavily on how many alerts you accept. I did not tune on the labels, but I did look at the results, so treat the best row as optimistic.
 - **Forecast MASE** is scaled by the in-sample seasonal-naive error (period 24 h); below 1 beats that benchmark. With one 24 h holdout per series the ranking is noisy: I did not test significance, and I would treat naive, ETS and GBM as indistinguishable on 17 series. The linear trend is clearly worst (it extrapolates one day of seasonal swing).
-- **Capacity** uses OLS on the daily 95th percentile of each series (13 to 14 daily points; one series has only 4 days, reported as `insufficient_data`). The band is an 80% confidence band on the trend line, not on single days. "Days to threshold" is only reported when the slope is significant (p < 0.1). CPU thresholds are 80% of 100%. NAB has no capacity limits for byte and request counters, so I **assume** a limit of 2x the observed p99 (an illustrative assumption, recorded in `threshold_basis`).
+- **Capacity** uses OLS on the daily 95th percentile of each series (13 to 14 daily points; one series has only 4 days, reported as `insufficient_data`). The band is an 80% confidence band on the trend line, not on single days. Statuses: `ok` and `beyond_horizon` need a significant **positive** slope (p < 0.1) and are the only ones that report days to threshold, a band and a trend-based sizing (upper band of the trend 30 days out); `declining` is a significant negative slope; `no_significant_growth` is a slope that cannot be told from flat. For those two there is no band and the sizing factor uses the highest observed daily p95, not an extrapolated interval. Fitted levels are clipped at 0 (all these metrics are non-negative). CPU thresholds are 80% of 100%. NAB has no capacity limits for byte and request counters, so I **assume** a limit of 2x the observed p99 (an illustrative assumption, recorded in `threshold_basis`).
 
 ## Method
 
@@ -98,7 +100,7 @@ How to read it:
 | Data | NAB `realAWSCloudwatch`: 17 files, 5-minute samples, about two weeks each. Regularised to a 5-minute grid, gaps up to 1 h interpolated. |
 | Baseline detector | `mad`: trailing 24 h rolling median and MAD robust z-score (the point never enters its own baseline). |
 | Stronger detectors | `stl`: robust STL (daily season, seasonal window longer than the series so one-off spikes are not absorbed into the seasonal part) residual, robust z-score. `iforest`: IsolationForest on engineered features (level, 5 min and 1 h differences, deviation from 1 h / 6 h means, 24 h median deviation, time of day), fit unsupervised per series. First 24 h ignored by all methods. |
-| Forecasting | Hourly means; last 24 h held out. `naive`, `seasonal_naive` (daily), `linear` trend, `ets` (statsmodels Holt-Winters, damped additive trend, additive daily season), `gbm` (gradient boosting on 24 lags + hour, recursive). MAE and MASE. |
+| Forecasting | Hourly means; last 24 h held out. `naive`, `seasonal_naive` (daily), `linear` trend, `ets` (statsmodels Holt-Winters, damped additive trend, additive daily season; every forecaster is clipped at 0 because these metrics cannot be negative), `gbm` (gradient boosting on 24 lags + hour, recursive). MAE and MASE. |
 | Capacity | OLS on daily p95, 80% band on the trend line, crossing day of the 80% threshold, sizing = upper-band p95 at +30 d / 0.7 target utilisation, divided by the limit. |
 | Storage | SQLite, schema in [`src/cta/schema.sql`](src/cta/schema.sql), example queries in [`sql/examples.sql`](sql/examples.sql). |
 | Semantic layer | OWL/RDFS ontology in [`docs/ontology.ttl`](docs/ontology.ttl), populated from the DB by rdflib. |
@@ -158,7 +160,7 @@ The tests run offline on small synthetic fixtures in the NAB file format (plante
 ## Limitations
 
 - **Short data.** NAB series are about two weeks of 5-minute samples (one is 4 days). Daily trends rest on 13 to 14 points, and a one-day holdout per series gives noisy forecast rankings.
-- **Not database telemetry.** These are EC2, RDS-CPU, ELB and network/disk series from 2013 and 2014, not HANA or other database internals, and not a fleet-wide dataset.
+- **Not database telemetry.** These are EC2, RDS-CPU, ELB and network/disk series from 2013 and 2014, not database-engine internals, and not a fleet-wide dataset.
 - **Few labels.** 30 labeled windows over 17 series. One window more or less changes recall by 3 points; F1 differences of a few hundredths are not meaningful.
 - **Labels are wide windows** and the metric rewards early or late detection anywhere inside them. Event-level scores here are not comparable to the official NAB score.
 - **Thresholds and limits are assumptions.** The fixed cuts were not tuned on labels, but the capacity limit for non-CPU metrics (2x p99) is invented for illustration.
@@ -168,4 +170,4 @@ The tests run offline on small synthetic fixtures in the NAB file format (plante
 
 ## Data and licenses
 
-Data: [Numenta Anomaly Benchmark](https://github.com/numenta/NAB) (`realAWSCloudwatch` series and `labels/combined_windows.json`), Copyright 2014-2024 Numenta Inc., MIT license. The raw files are downloaded by `cta download` and are not committed. `docs/data.js` contains an hourly-mean downsample of those series for the dashboard, with credit to NAB. Code in this repo: MIT (see `LICENSE`).
+Data: [Numenta Anomaly Benchmark](https://github.com/numenta/NAB) (`realAWSCloudwatch` series and `labels/combined_windows.json`), Copyright 2014-2024 Numenta Inc., MIT license (full notice in `docs/NAB_LICENSE.txt`). If you use NAB, cite: Ahmad, S., Lavin, A., Purdy, S., & Agha, Z. (2017). Unsupervised real-time anomaly detection for streaming data. *Neurocomputing*, 262, 134-147. The raw files are downloaded by `cta download` and are not committed. `docs/data.js` contains an hourly-mean downsample of those series for the dashboard, with credit to NAB. Code in this repo: MIT (see `LICENSE`).

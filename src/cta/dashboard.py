@@ -32,7 +32,7 @@ def export(db_path: Path, out_path: Path) -> dict:
         s["events"] = {
             m: rows("SELECT start_ts, end_ts, matched_window_id IS NOT NULL AS tp FROM anomaly_events "
                     "WHERE series_id=? AND method=? ORDER BY start_ts", sid, m)
-            for m in ("mad", "stl", "iforest")
+            for m in ("mad", "stl", "iforest", "stl_q995")
         }
         s["anomaly_metrics"] = rows("SELECT * FROM anomaly_metrics WHERE series_id=?", sid)
         s["forecast_metrics"] = rows(

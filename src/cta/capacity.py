@@ -3,6 +3,13 @@
 Model: ordinary least squares on the daily 95th percentile of the metric. We report the
 day on which the fitted trend crosses a threshold, with an 80% confidence band on the
 *trend line* (not on single days), plus a 30-day sizing estimate.
+
+Only a significant POSITIVE slope gets a crossing day, a band and a trend-based sizing
+(upper band of the trend 30 days out). A significant negative slope is `declining`; a
+slope that cannot be told from flat is `no_significant_growth`. For both, no band is
+reported and sizing uses the highest observed daily p95, because extrapolating the
+widening interval of a trend we do not believe would only add noise. All metrics here
+are non-negative, so fitted levels are clipped at 0.
 """
 
 from __future__ import annotations
@@ -37,7 +44,7 @@ def capacity_limit(metric: str, history: pd.Series) -> tuple[float, str]:
 
 @dataclass
 class CapacityEstimate:
-    status: str  # ok | already_exceeded | no_significant_growth | beyond_horizon | insufficient_data
+    status: str  # ok | already_exceeded | no_significant_growth | declining | beyond_horizon | insufficient_data
     n_days: int
     current_p95: float | None
     slope_per_day: float | None
@@ -72,27 +79,29 @@ def estimate_capacity(daily_p95: pd.Series, metric: str, history: pd.Series) -> 
     p = float(fit.pvalues[1])
     future = np.arange(n, n + HORIZON_DAYS, dtype=float)
     pred = fit.get_prediction(sm.add_constant(future, has_constant="add")).summary_frame(alpha=CI_ALPHA)
-    mean = pred["mean"].to_numpy()
-    lo = pred["mean_ci_lower"].to_numpy()
-    hi = pred["mean_ci_upper"].to_numpy()
-    current = float(fit.params[0] + fit.params[1] * (n - 1))
+    mean = np.maximum(pred["mean"].to_numpy(), 0.0)  # non-negative metrics: clip fitted levels
+    lo = np.maximum(pred["mean_ci_lower"].to_numpy(), 0.0)
+    hi = np.maximum(pred["mean_ci_upper"].to_numpy(), 0.0)
+    current = max(float(fit.params[0] + fit.params[1] * (n - 1)), 0.0)
     h30 = SIZING_HORIZON_DAYS - 1
-    last_obs = float(y[-1])
-    required = float(max(hi[h30], current, last_obs, 0.0) / TARGET_UTILISATION)
-    factor = required / limit
+    significant = p <= SIGNIFICANCE
+    observed_max = float(np.max(y))
 
-    point = _crossing(mean, thr)
-    d_hi = _crossing(hi, thr)  # pessimistic: upper band crosses first
-    d_lo = _crossing(lo, thr)  # optimistic: lower band crosses last (or never)
     if current >= thr:
         status = "already_exceeded"
         point = d_hi = d_lo = 0.0
-    elif slope <= 0 or p > SIGNIFICANCE:
-        status = "no_significant_growth"
-        point = None  # trend not distinguishable from flat: no point estimate
-    elif point is None:
-        status = "beyond_horizon"
+    elif significant and slope > 0:
+        point = _crossing(mean, thr)
+        d_hi = _crossing(hi, thr)  # pessimistic: upper band crosses first
+        d_lo = _crossing(lo, thr)  # optimistic: lower band crosses last (or never)
+        status = "ok" if point is not None else "beyond_horizon"
     else:
-        status = "ok"
+        status = "declining" if significant else "no_significant_growth"
+        point = d_hi = d_lo = None  # no crossing estimate and no band for a trend we do not trust
+    if status in ("ok", "beyond_horizon", "already_exceeded"):
+        required = float(max(hi[h30], current, float(y[-1]), 0.0) / TARGET_UTILISATION)
+    else:
+        required = float(max(observed_max, 0.0) / TARGET_UTILISATION)
+    factor = required / limit
     return CapacityEstimate(status, n, current, slope, p, limit, thr, basis,
                             point, d_lo, d_hi, required, factor)

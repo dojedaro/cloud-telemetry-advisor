@@ -55,7 +55,6 @@ def metric_row(series_id: str, method: str, evals: list[A.EventEval]) -> dict:
 
 def pooled_row(method: str, per_series: dict[str, list[A.EventEval]]) -> dict:
     """Pool event counts over all series (micro average)."""
-    pooled = A.EventEval(0, 0, 0, 0, [], [])
     k = len(next(iter(per_series.values())))
     out = []
     for i in range(k):
@@ -69,7 +68,6 @@ def pooled_row(method: str, per_series: dict[str, list[A.EventEval]]) -> dict:
             e.delays_min += x.delays_min
             e.window_fracs += x.window_fracs
         out.append(e)
-    del pooled
     return metric_row("ALL", method, out)
 
 

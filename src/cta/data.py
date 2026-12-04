@@ -126,7 +126,7 @@ def daily_percentile(s: pd.Series, q: float = 0.95, min_coverage: float = 0.8) -
     keep = cnt >= min_coverage * STEPS_PER_DAY
     out = out[keep]
     out.index.name = "day"
-    return out.astype(float) if len(out) else out.astype(float)
+    return out.astype(float)
 
 
 def safe_float(x) -> float | None:

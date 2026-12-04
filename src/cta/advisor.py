@@ -76,7 +76,11 @@ def _round(d: dict) -> dict:
 def detect_intents(question: str) -> list[str]:
     q = question.lower()
     found = [name for name, words in INTENTS.items() if any(w in q for w in words)]
-    return found or ["capacity"]
+    return found
+
+
+def _fmt_p(p) -> str:
+    return "n/a" if p is None else ("<0.001" if p < 0.001 else f"{p:.3f}" if p < 0.01 else f"{p:.2f}")
 
 
 def match_series(conn: sqlite3.Connection, question: str) -> list[str]:
@@ -175,9 +179,13 @@ def template_answer(question: str, rows: list[Row]) -> tuple[str, list[str]]:
             elif st == "already_exceeded":
                 s = f"{sid}: the fitted daily p95 is already at or above the threshold ({_fmt(d['threshold'], 2)})"
             elif st == "no_significant_growth":
-                s = (f"{sid}: no statistically significant growth (slope p={_fmt(d['slope_p_value'], 2)}), "
-                     f"so no time-to-threshold is reported; earliest plausible crossing "
-                     f"{_fmt(d['days_pessimistic'], 0)} days")
+                s = (f"{sid}: no statistically significant trend (slope p={_fmt_p(d['slope_p_value'])}), "
+                     f"so no time-to-threshold is reported; sizing factor {_fmt(d['sizing_factor_30d'], 2)} "
+                     f"is based on the highest observed daily p95")
+            elif st == "declining":
+                s = (f"{sid}: the daily p95 is significantly declining (slope p={_fmt_p(d['slope_p_value'])}), "
+                     f"so no growth or time-to-threshold applies; sizing factor "
+                     f"{_fmt(d['sizing_factor_30d'], 2)} is based on the highest observed daily p95")
             elif st == "beyond_horizon":
                 s = f"{sid}: growth is significant but the threshold is not reached within 365 days"
             else:

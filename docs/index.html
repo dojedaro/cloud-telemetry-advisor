@@ -68,6 +68,7 @@
     <label>Series <select id="sel"></select></label>
     <label>Detector <select id="meth">
       <option value="iforest">iforest (top 0.5% scores)</option>
+      <option value="stl_q995">stl_q995 (top 0.5% scores, headline)</option>
       <option value="mad">mad (robust z &gt; 5)</option>
       <option value="stl">stl (residual z &gt; 5)</option></select></label>
     <label>Forecaster <select id="fm"></select></label>
@@ -210,17 +211,18 @@
   function capacity(s) {
     const c = s.capacity;
     if (!c) { $("cap").innerHTML = ""; return; }
-    const band = (c.days_pessimistic === null && c.days_optimistic === null) ? "not within 365 d" :
+    const noBand = c.status === "no_significant_growth" || c.status === "declining";
+    const band = noBand ? "n/a (no reliable trend)" : (c.days_pessimistic === null && c.days_optimistic === null) ? "not within 365 d" :
       `${c.days_pessimistic === null ? "?" : fmt(c.days_pessimistic, 0)} to ${c.days_optimistic === null ? ">365" : fmt(c.days_optimistic, 0)} d`;
     const items = [
       ["status", c.status.replace(/_/g, " ")],
       ["days to threshold", c.days_to_threshold === null ? "none" : fmt(c.days_to_threshold, 0)],
       ["80% band", band],
-      ["slope / day (p)", c.slope_per_day === null ? "n/a" : compact(c.slope_per_day) + " (" + fmt(c.slope_p_value, 2) + ")"],
+      ["slope / day (p)", c.slope_per_day === null ? "n/a" : compact(c.slope_per_day) + " (" + (c.slope_p_value < 0.001 ? "<0.001" : fmt(c.slope_p_value, c.slope_p_value < 0.01 ? 3 : 2)) + ")"],
       ["30-day sizing factor", c.sizing_factor_30d === null ? "n/a" : fmt(c.sizing_factor_30d, 2) + "x"],
     ];
     $("cap").innerHTML = items.map(i => `<div><div class="l" style="color:var(--mute);font-size:.82rem">${i[0]}</div><div class="n">${i[1]}</div></div>`).join("");
-    $("capNote").textContent = `Threshold ${compact(c.threshold)} = 80% of an assumed limit of ${compact(c.capacity_limit)} (${c.threshold_basis}); ${c.n_days} daily p95 points. A factor above 1 means the limit should grow; below 1 means over-provisioned. A band that starts at "?" means the earliest plausible crossing is already in the past or immediate.`;
+    $("capNote").textContent = `Threshold ${compact(c.threshold)} = 80% of an assumed limit of ${compact(c.capacity_limit)} (${c.threshold_basis}); ${c.n_days} daily p95 points. ${noBand ? "Sizing uses the highest observed daily p95 because there is no significant growth trend to extrapolate. " : "Sizing uses the upper band of the trend 30 days out. "}A factor above 1 means the limit should grow; below 1 means over-provisioned. A band that starts at "?" means the earliest plausible crossing is already in the past or immediate.`;
   }
 
   sel.onchange = meth.onchange = fm.onchange = draw;

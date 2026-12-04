@@ -14,7 +14,7 @@ import pandas as pd
 from sklearn.ensemble import IsolationForest
 from statsmodels.tsa.seasonal import STL
 
-from .data import STEP_MINUTES, STEPS_PER_DAY
+from .data import STEPS_PER_DAY
 
 WARMUP = STEPS_PER_DAY  # ignore the first day: rolling baselines need history
 MERGE_GAP = 6  # merge flagged runs separated by <= 6 steps (30 min)
@@ -258,6 +258,3 @@ def random_baseline(
         out.append(evaluate_events(events, s.index[flags], windows))
     return out
 
-
-def step_minutes() -> int:
-    return STEP_MINUTES

@@ -11,6 +11,10 @@ c = sqlite3.connect(db)
 c.row_factory = sqlite3.Row
 
 
+def pv(p):
+    return "n/a" if p is None else ("<0.001" if p < 0.001 else f"{p:.3f}" if p < 0.01 else f"{p:.2f}")
+
+
 def f(v, d=2):
     return "n/a" if v is None else f"{v:.{d}f}"
 
@@ -41,7 +45,7 @@ out += ["", "**Capacity / time to threshold (trend of daily p95, 80% band on the
         "| series | status | days to threshold | band (days) | slope p-value | 30-day sizing factor |",
         "|---|---|---:|---|---:|---:|"]
 for r in c.execute("SELECT * FROM capacity_estimates ORDER BY series_id"):
-    if r["status"] == "insufficient_data":
+    if r["status"] in ("insufficient_data", "no_significant_growth", "declining"):
         band = "n/a"
     elif r["days_pessimistic"] is None:
         band = "none within 365"
@@ -49,7 +53,7 @@ for r in c.execute("SELECT * FROM capacity_estimates ORDER BY series_id"):
         opt = f(r["days_optimistic"], 0) if r["days_optimistic"] is not None else ">365"
         band = f"{f(r['days_pessimistic'], 0)} to {opt}"
     out.append(f"| {r['series_id']} | {r['status']} | {f(r['days_to_threshold'], 0)} | {band} | "
-               f"{f(r['slope_p_value'])} | {f(r['sizing_factor_30d'])} |")
+               f"{pv(r['slope_p_value'])} | {f(r['sizing_factor_30d'])} |")
 block = "\n".join(out)
 text = readme.read_text(encoding="utf-8")
 new = re.sub(r"(<!-- RESULTS:START -->).*?(<!-- RESULTS:END -->)",

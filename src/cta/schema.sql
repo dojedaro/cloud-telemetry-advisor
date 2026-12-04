@@ -90,7 +90,7 @@ CREATE TABLE forecast_points (          -- holdout actual vs forecast, hourly
 
 CREATE TABLE capacity_estimates (       -- trend of daily p95, OLS, 80% band on the trend line
   series_id             TEXT PRIMARY KEY REFERENCES series(series_id),
-  status                TEXT NOT NULL, -- ok | already_exceeded | no_significant_growth | beyond_horizon | insufficient_data
+  status                TEXT NOT NULL, -- ok | already_exceeded | no_significant_growth | declining | beyond_horizon | insufficient_data
   n_days                INTEGER NOT NULL,
   current_p95           REAL,
   slope_per_day         REAL,
@@ -101,7 +101,7 @@ CREATE TABLE capacity_estimates (       -- trend of daily p95, OLS, 80% band on 
   days_to_threshold     REAL,          -- point estimate (NULL unless growth is significant)
   days_optimistic       REAL,          -- lower 80% band crosses (NULL = not within horizon)
   days_pessimistic      REAL,          -- upper 80% band crosses (earliest plausible)
-  required_capacity_30d REAL,          -- upper-band p95 in 30 days / 0.7 target utilisation
+  required_capacity_30d REAL,          -- ok/beyond_horizon/already_exceeded: upper-band p95 in 30 days; otherwise max observed daily p95; / 0.7 target utilisation
   sizing_factor_30d     REAL           -- required_capacity_30d / capacity_limit (>1 = scale up)
 );
 

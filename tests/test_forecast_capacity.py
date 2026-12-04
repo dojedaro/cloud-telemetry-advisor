@@ -89,3 +89,29 @@ def test_sizing_factor_never_negative():
     s = make_series(n=288 * 10, trend=-1.0)
     est = C.estimate_capacity(daily_percentile(s), "cpu_utilization", s)
     assert est.sizing_factor_30d >= 0
+
+
+def test_capacity_declining_is_labeled_clipped_and_bandless():
+    s = make_series(n=288 * 12, trend=-1.5)
+    est = C.estimate_capacity(daily_percentile(s), "network_in", s)
+    assert est.status == "declining"
+    assert est.slope_per_day < 0 and est.slope_p_value < C.SIGNIFICANCE
+    assert est.current_p95 >= 0
+    assert est.days_to_threshold is None and est.days_lo is None and est.days_hi is None
+    assert est.required_capacity_30d == pytest.approx(daily_percentile(s).max() / C.TARGET_UTILISATION)
+
+
+def test_capacity_non_significant_hides_band_and_uses_observed_p95():
+    s = make_series(n=288 * 12, trend=0.0)
+    dp = daily_percentile(s)
+    est = C.estimate_capacity(dp, "cpu_utilization", s)
+    assert est.status == "no_significant_growth"
+    assert est.days_lo is None and est.days_hi is None
+    assert est.required_capacity_30d == pytest.approx(dp.max() / C.TARGET_UTILISATION)
+
+
+def test_forecasts_are_clipped_at_zero_for_nonnegative_series():
+    s = make_series(n=288 * 8, trend=0.0)
+    s = (s - s.min()) * 1.0  # non-negative, sits near zero at the low point
+    res, _ = F.compare_forecasters(to_hourly(s))
+    assert all((r.yhat >= 0).all() for r in res)

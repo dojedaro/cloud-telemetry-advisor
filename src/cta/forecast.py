@@ -120,10 +120,13 @@ def compare_forecasters(hourly: pd.Series, holdout: int = HOLDOUT) -> tuple[list
     train = hourly.iloc[:-holdout].to_numpy(dtype=float)
     test = hourly.iloc[-holdout:]
     start_hour = int(hourly.index[0].hour)
+    nonneg = bool(train.min() >= 0)  # byte/request/percent counters cannot be negative
     results = []
     for name in FORECASTERS:
-        yhat = run_forecaster(name, train, holdout, start_hour=start_hour + 0)
-        # gbm needs the hour of the first training point; others ignore it
+        # start_hour is the hour of the first training point; only gbm uses it
+        yhat = run_forecaster(name, train, holdout, start_hour=start_hour)
+        if nonneg:
+            yhat = np.maximum(yhat, 0.0)
         results.append(
             ForecastResult(name, mae(test.to_numpy(), yhat), mase(test.to_numpy(), yhat, train), yhat)
         )
