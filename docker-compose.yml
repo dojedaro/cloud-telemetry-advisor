@@ -1,4 +1,4 @@
-# api + postgres + prometheus, all filled from the NAB series on first start (about 3 minutes):
+# api + postgres + prometheus, all filled from the NAB series on first start (about 3-6 minutes including the image build):
 #   docker compose up -d --build        # then: curl http://localhost:8000/health
 #   docker compose down -v              # stop and delete the volumes
 # Host ports are bound to 127.0.0.1 only and can be moved with CTA_API_PORT / CTA_PG_PORT / CTA_PROM_PORT.

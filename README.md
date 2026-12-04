@@ -247,7 +247,7 @@ $ curl -sG localhost:9090/api/v1/query_range --data-urlencode 'query=cta_cpu_uti
 {"status":"success", ... "values":[[1392388200,"0.132"],[1392388500,"0.134"], ...
 ```
 
-The stack was then taken down with `docker compose down -v`. One caveat from that run: the pipeline inside the Linux container (Python 3.12, other BLAS builds) is not bit-identical to the Windows run. The detector metrics and sweep are identical, event spans and forecast rankings are identical, and the capacity statuses are identical, but `forecast_metrics` MAE/MASE differ by up to 5% for the Holt-Winters (`ets`) fits (optimiser path), and other floats by 1e-11 or less ([`evidence/compose_vs_native_numerics.txt`](evidence/compose_vs_native_numerics.txt)). The PostgreSQL and PromQL equivalence claims above compare runs on the same machine and library versions, and do not depend on this.
+The stack was then taken down with `docker compose down -v`. One caveat from that run: the pipeline inside the Linux container (Python 3.12, other BLAS builds) is not bit-identical to the Windows run. The detector metrics and sweep are identical, event spans and forecast rankings are identical, and the capacity statuses are identical, but `forecast_metrics` MAE/MASE differ by up to about 5% for the Holt-Winters (`ets`) fits (optimiser path), and so do the `ets` forecast points themselves; the anomaly and capacity tables differ by 1e-11 or less ([`evidence/compose_vs_native_numerics.txt`](evidence/compose_vs_native_numerics.txt)). The PostgreSQL and PromQL equivalence claims above compare runs on the same machine and library versions, and do not depend on this.
 
 ## Limitations
 
@@ -260,7 +260,7 @@ The stack was then taken down with `docker compose down -v`. One caveat from tha
 - **Knowledge graph scope.** One host per file, so the graph demonstrates the modelling and queries, not cross-resource reasoning.
 - **Advisor.** The LLM path is unverified against the live API (no API key was available; it has still never been run), the template path is the tested one.
 - **Backfilled, not scraped.** The PromQL equivalence is exact because the samples were backfilled from the same files. It says the client and the alignment are right, not that a Prometheus with its own scrape timing would give the same numbers.
-- **Cross-platform floats.** Results are reproducible on one machine and library set; across operating systems the Holt-Winters fits differ in the third digit (see Docker section).
+- **Cross-platform floats.** Results are reproducible on one machine and library set; across operating systems the Holt-Winters fits differ by up to about 5% in MASE (see Docker section).
 - **Demo stack.** The compose file uses a throwaway database password and is not hardened; the API has no authentication.
 
 ## Data and licenses
