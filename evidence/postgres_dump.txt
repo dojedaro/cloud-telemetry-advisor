@@ -1,7 +1,7 @@
 series               rows=    17 sha256=238025ec24245103
 label_windows        rows=    30 sha256=495622a7d915b8fd
 hourly               rows=  5660 sha256=7c9ff71ba062a012
-anomaly_events       rows=  2419 sha256=97b45ecee8ab475a
+anomaly_events       rows=  2419 sha256=3c2a2f3a7f6064cb
 anomaly_metrics      rows=   108 sha256=e4caeda6eff22192
   series_id|method|n_windows|windows_detected|n_events|tp_events|fp_events|precision|recall|f1|mean_delay_min|mean_window_frac
   'ALL'|'iforest'|30.0|25.0|203.0|51.0|152.0|0.2512315270935961|0.8333333333333334|0.3860711582134746|547.48|0.4834481412805796
